@@ -131,8 +131,12 @@ def main() -> int:
                 with path.open("a", encoding="utf-8") as f:
                     f.write(HEADER if not rows else "" if text.endswith("\n") else "\n")
                     f.write(f"| {rid} | {now} | {roles[key]['title']} | {summary(tool, inp)} | 대기 |\n")
-            decide("deny", f"이 호출은 사용자 승인이 필요하고, 이 창은 사용자에게 묻지 않습니다. {boss_title}에게 SendMessage로 "
-                           f"'권한 요청 {rid}: <무엇을 왜 하려는지 한 줄>'을 보내세요. 승인 답이 오면 같은 호출을 그대로 다시 하세요.")
+            # a subagent hands the id back: its window does the asking (and may run the call once approved)
+            how = (f"다시 시도하지 말고, 결과에 '권한 요청 {rid}: <무엇을 왜 하려는지 한 줄>'을 적어 부른 창에 돌려주세요. "
+                   f"부른 창이 {boss_title}에게 요청합니다." if data.get("agent_id") else
+                   f"{boss_title}에게 SendMessage로 '권한 요청 {rid}: <무엇을 왜 하려는지 한 줄>'을 보내세요. "
+                   "승인 답이 오면 같은 호출을 그대로 다시 하세요.")
+            decide("deny", "이 호출은 사용자 승인이 필요하고, 이 창은 사용자에게 묻지 않습니다. " + how)
     except Exception as e:  # never fall back to a dialog in this window
         decide("deny", f"권한 요청을 기록하지 못했습니다({e}). {boss_title}에게 이 호출과 오류를 알리세요.")
     return 0

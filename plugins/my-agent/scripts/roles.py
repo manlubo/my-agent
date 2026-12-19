@@ -46,6 +46,8 @@ MODEL = re.compile(r"[\w.\[\]-]+")
 SECTIONS = ("하지 않을 일", "애매할 때", "완료 기준")  # a project role's body must have these
 VAGUE = re.compile(r"적절(?:히|한|하게)|최대한|전문가(?:답게|처럼|다운)|고품질|퀄리티|알아서|\d+\s*년\s*차")
 MAX_BODY, MIN_EVALS = 150, 5
+# subagents that only look things up and report: they are told nothing of the role (its tokens buy nothing there)
+QUIET = {"Explore", "Plan", "claude-code-guide", "statusline-setup", "web-fetch", "role-sim", "role-grader"}
 EDIT_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
 
 
@@ -224,8 +226,9 @@ def label(area: str) -> str:
     return SPECIAL.get(area, area)
 
 
-def describe(key: str, roles: dict[str, dict], git: bool = True) -> str:
-    """The rules of one role, as the session is told them. git: the project is a git repository."""
+def describe(key: str, roles: dict[str, dict], git: bool = True, sub: bool = False) -> str:
+    """The rules of one role, as the session is told them. git: the project is a git repository. sub: as a
+    subagent of that session is told them: the same limits, none of the window's dealings with other windows."""
     me = roles[key]
     lines = ["## 경계 (훅이 강제한다)"]
     if me["writes"] is None:
@@ -234,7 +237,7 @@ def describe(key: str, roles: dict[str, dict], git: bool = True) -> str:
         lines.append("- 쓸 수 있는 곳: 없음(읽기 전용 역할). 바꿀 것은 담당 역할에 맡긴다.")
     else:
         lines.append(f"- 쓸 수 있는 곳: {', '.join(map(label, me['writes']))}. 그 밖의 파일은 담당 역할에 맡긴다.")
-    if git and me["writes"] != []:
+    if git and me["writes"] != [] and not sub:
         # named paths: what another role staged stays out, so nobody waits for the other's commit
         lines.append("- 커밋: `git commit -m \"<메시지>\" -- <자기 파일>`로 자기 파일만 커밋한다(새 파일은 먼저 "
                      "`git add <파일>`). 다른 역할이 올려 둔 파일은 이 커밋에 섞이지 않는다. `git add .`, `git add -A`, "
@@ -251,11 +254,11 @@ def describe(key: str, roles: dict[str, dict], git: bool = True) -> str:
         lines.append(f"- 다른 역할 소유, 읽기만 가능: {', '.join(others)}")
     pushers = [r["title"] for r in roles.values() if r["push"]]
     boss = approver(roles)
-    if git:
+    if git and not sub:
         lines.append("- push: 가능. 장부에 보고됨·배포됨인 커밋만 나간다."
                      + (" 사용자가 시작했거나 답한 턴에서만 한다." if key == boss else "") if me["push"]
                      else f"- push: 불가. {', '.join(pushers) or '아무도'}가 한다.")
-    if boss and boss != key:
+    if boss and boss != key and not sub:
         lines.append(f"- 일 받기: {roles[boss]['title']}가 SendMessage로 일을 준다. 사용자에게 직접 묻지 않고, 확인·결정이 필요하면 "
                      f"{roles[boss]['title']}에게 보낸다. 받는 이 이름은 `{boss.split(':')[-1]}`이다.")
         lines.append(f"- 완료 보고: 일이 끝나면 {roles[boss]['title']}에게 SendMessage로 `완료 보고: <한 일>, "
@@ -266,7 +269,24 @@ def describe(key: str, roles: dict[str, dict], git: bool = True) -> str:
                      "다시 한다. 승인은 그 호출 한 번에만 쓰인다.")
         # shortcut: role-to-role messages are not checked (a hook cannot tell who the recipient is); they approve nothing
         lines.append(f"- 다른 역할 창: 질문은 SendMessage로 직접 해도 된다. 일을 넘기거나 승인을 구하는 것은 {roles[boss]['title']}를 거친다.")
-    if key == boss:  # every role, also those that own nothing, so work can be given out
+        # numbers, not "when useful": a subagent costs a fresh context, so it pays only for wide reading or parallel work
+        lines.append("- 서브에이전트: 훅이 이 역할의 지시와 경계를 서브에이전트에게 준다(찾아보기만 하는 Explore·Plan 제외). 프롬프트에는 "
+                     "조각의 목표, 대상 파일, 끝난 상태만 쓴다. 고칠 파일이 3개 이하이거나 이미 읽은 파일만 고치는 일은 직접 한다. "
+                     "읽을 곳이 넓고 결론만 필요하면 Explore에 맡긴다. 서로 다른 파일을 고치는 독립 조각이 2개 이상이면 "
+                     "general-purpose에 나눠 한 메시지에서 동시에 부른다(차례로 부르면 직접 하는 것보다 느리다). 서브에이전트가 "
+                     "돌려준 권한 요청 id는 위와 같이 보낸다."
+                     + (" 커밋은 결과를 받아 이 창이 한다." if git and me["writes"] != [] else ""))
+        if me["writes"] != []:
+            lines.append("- 검증: 바꾼 파일이 3개 이상이거나 완료 기준에 명령으로 확인되지 않는 항목이 있으면, 완료 보고 전에 "
+                         "`my-agent:verifier`에 명세 경로와 바꾼 파일 목록만 주고 맡긴다. 그 판정을 완료 보고의 확인한 것, "
+                         "확인 못 한 것에 옮긴다. 그 밖에는 완료 전 확인 명령을 직접 돌린다.")
+    if sub:
+        lines.append(f"- 서브에이전트: 너는 {me['title']} 창이 부른 서브에이전트다. 위 지시 가운데 프롬프트로 받은 조각에 해당하는 것만 "
+                     "따르고, 나머지 절차는 부른 창이 한다.")
+        lines.append(("- 커밋과 push를 하지 않는다. " if git else "- ") + "사용자나 다른 창에 묻지 않는다(SendMessage 포함). 지시가 다른 "
+                     "창에 넘기라고 하는 경우와 승인이 필요해 막힌 호출은, 다시 시도하지 말고 결과에 적어 부른 창에 돌려준다.")
+        lines.append("- 결과: 한 일, 바꾼 파일, 확인한 것, 확인 못 한 것, 가정한 것.")
+    if key == boss and not sub:  # every role, also those that own nothing, so work can be given out
         team = [f"{k}({r['rules'].get('description') or '설명 없음'})" for k, r in roles.items()
                 if k != key and not k.startswith(PREFIX)]
         # -n: the window answers to its role name, so SendMessage needs no guessing
@@ -361,6 +381,18 @@ def launch_files(project: Path) -> list[Path]:
 def context(key: str, roles: dict, project: Path) -> str:
     """What a role's session is told when it starts: its body, then the boundaries its rules set."""
     return roles[key]["body"].rstrip() + "\n\n" + describe(key, roles, (project / ".git").exists())
+
+
+def sub_context(key: str, roles: dict, project: Path, agent: str) -> str:
+    """What a subagent of a role's session is told when it starts, by its agent type: nothing for those that only
+    look things up, the role's 완료 기준 for the verifier, else the role's body and the limits that hold for it."""
+    kind, me = agent.split(":")[-1], roles[key]
+    if kind in QUIET:
+        return ""
+    if kind == "verifier":
+        found = re.search(r"^##[ \t]*완료 기준[ \t]*\n(.*?)(?=^## |\Z)", me["body"], re.M | re.S)
+        return f"## {me['title']} 역할의 완료 기준\n{found.group(1).strip()}" if found and found.group(1).strip() else ""
+    return me["body"].rstrip() + "\n\n" + describe(key, roles, (project / ".git").exists(), sub=True)
 
 
 def agent_text(name: str, rules: dict) -> str:

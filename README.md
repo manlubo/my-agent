@@ -6,7 +6,7 @@ Claude Code용 개인 에이전트 플러그인 모음입니다. 사용자는 Cr
 
 | 플러그인 | 하는 일 |
 |---|---|
-| `my-agent` | Creator 역할, 역할을 만드는 `recruit` 스킬, 규칙을 강제하는 훅 |
+| `my-agent` | Creator 역할, 역할을 만드는 `recruit` 스킬, 규칙을 강제하는 훅, 검증 서브에이전트 `verifier` |
 | `obsidian-wiki` | 프로젝트마다 `doc/wiki` Obsidian 볼트. [claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian) v3.1.0(MIT) 원본. `my-agent`가 의존성으로 같이 설치한다 |
 
 ## 설치 (프로젝트마다)
@@ -59,6 +59,7 @@ mcp: []
 - 위키, `doc/planning`, `doc/roles`는 Creator만 쓴다. 역할 파일은 사용자가 시작했거나 답한 턴에서만 바뀐다.
 - push는 `push: true`인 역할만(기본은 Creator) 하고, 장부에 `보고됨`·`배포됨`인 커밋만 나간다. Creator의 push는 사용자 턴에서만 된다.
 - MCP는 역할 파일의 `mcp` 목록만 쓴다.
+- 역할 창이 부른 서브에이전트는 그 역할의 규칙을 따른다. 쓰기·push·MCP는 훅이 똑같이 막고, 역할 지시는 훅이 서브에이전트에게 넣어 준다(찾아보기만 하는 Explore·Plan은 제외). 검증은 `my-agent:verifier`가 그 역할의 완료 기준으로 판정한다.
 - 평가 중인 role-sim·role-grader는 `doc/roles`를 읽지 못한다.
 - 역할끼리 질문하는 SendMessage는 막지 않는다. 다른 창의 메시지는 승인으로 치지 않는다.
 - 셸 명령 검사는 실수를 막는 수준이다. 일부러 우회하는 것까지 막지는 않는다.

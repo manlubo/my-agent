@@ -176,7 +176,24 @@ subprocess.run(["git", "init", "-q", str(proj)], check=True)
 text = json.loads(hook("role-context.py", hook_event_name="SessionStart", agent_type="dev").stdout)[
     "hookSpecificOutput"]["additionalContext"]
 assert "push: 불가. Creator가 한다." in text and "`git add <파일>`" in text and "커밋 <해시>" in text
+assert "- 서브에이전트: 훅이 이 역할의 지시와 경계를" in text and "`my-agent:verifier`" in text
+
+
+def sub_start(agent: str, of: str = session) -> str:
+    """What a subagent of that session is told when it starts."""
+    out = hook("role-context.py", hook_event_name="SubagentStart", agent_type=agent, agent_id="a1", session_id=of).stdout
+    return json.loads(out)["hookSpecificOutput"]["additionalContext"] if out.strip() else ""
+
+
+worker = sub_start("general-purpose")
+assert worker.startswith("# 역할") and "쓸 수 있는 곳: src, tests, 임시 폴더" in worker, "a worker gets the role's body and limits"
+assert "Dev 창이 부른 서브에이전트" in worker and "커밋과 push를 하지 않는다" in worker
+assert "완료 보고:" not in worker and "권한 요청 <id>" not in worker and "일 받기" not in worker, "the window's dealings stay with it"
+assert sub_start("Explore") == "" and sub_start("my-agent:role-sim") == "", "those that only look things up are told nothing"
+assert sub_start("general-purpose", of="plain-" + uuid.uuid4().hex) == "", "a plain session's subagent is told nothing"
+assert sub_start("my-agent:verifier") == "## Dev 역할의 완료 기준\n- `npm test`가 통과한다.", "the verifier gets only what to judge by"
 shutil.rmtree(proj / ".git")
+assert "커밋" not in sub_start("general-purpose") and "push" not in sub_start("general-purpose"), "no git: no git advice"
 assert hook("role-context.py", hook_event_name="SessionStart", agent_type="Explore").stdout == ""
 print("ok  role-context gives project roles their body plus generated boundaries, git advice only in a git project")
 

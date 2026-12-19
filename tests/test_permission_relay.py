@@ -110,7 +110,9 @@ print("ok  listed MCP servers run without a request, others are relayed")
 assert ask(CREATOR, "npm install") is None and ask(None, "npm install") is None
 session = "dev-" + uuid.uuid4().hex
 hook("role-guard.py", hook_event_name="SessionStart", session_id=session, agent_type="dev")
-assert ask("Explore", "ls -R", agent_id="a1", session_id=session)["behavior"] == "deny", "the role's subagents relay"
+handed = ask("Explore", "ls -R", agent_id="a1", session_id=session)
+assert handed["behavior"] == "deny", "the role's subagents relay"
+assert "부른 창에 돌려주세요" in handed["message"] and "SendMessage" not in handed["message"], "a subagent hands the id back"
 assert ask("Explore", "ls -R", agent_id="a1") is None, "a plain session's subagent keeps the dialog"
 assert "id를 준다" in json.loads(hook("role-context.py", hook_event_name="SessionStart", agent_type="dev").stdout
                               )["hookSpecificOutput"]["additionalContext"]
