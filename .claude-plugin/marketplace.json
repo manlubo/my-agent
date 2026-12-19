@@ -1,0 +1,19 @@
+{
+  "name": "my-agent",
+  "description": "manlubo의 개인 에이전트 플러그인 모음 (프로젝트별 설치)",
+  "owner": {
+    "name": "manlubo"
+  },
+  "plugins": [
+    {
+      "name": "my-agent",
+      "source": "./plugins/my-agent",
+      "description": "에이전트 구조. obsidian-wiki를 필수로 설치하고 프로젝트마다 doc/wiki 볼트를 만들어 연결한다."
+    },
+    {
+      "name": "obsidian-wiki",
+      "source": "./plugins/obsidian-wiki",
+      "description": "Obsidian 위키 볼트 플러그인 (upstream AgriciDaniel/claude-obsidian v3.1.0, MIT)"
+    }
+  ]
+}

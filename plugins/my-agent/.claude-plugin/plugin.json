@@ -1,0 +1,9 @@
+{
+  "name": "my-agent",
+  "version": "0.1.0",
+  "description": "manlubo의 에이전트 구조. 프로젝트마다 doc/wiki 볼트를 만들고 연결한다.",
+  "author": {
+    "name": "manlubo"
+  },
+  "dependencies": ["obsidian-wiki"]
+}

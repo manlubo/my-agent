@@ -1,0 +1,25 @@
+# Vault-local runtime and recovery state may contain note text or source URLs.
+.vault-meta/
+
+# Local MCP launch configuration may contain commands or credentials. Share a
+# reviewed `.mcp.example.json` instead of committing the live file.
+.mcp.json
+
+# Local secrets, environment files, and private keys.
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
+.git-credentials
+
+# Obsidian and operating-system session state.
+.obsidian/workspace*.json
+.trash/
+.DS_Store
+Thumbs.db
