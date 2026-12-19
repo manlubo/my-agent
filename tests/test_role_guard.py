@@ -258,6 +258,10 @@ typed = ROOT / "typed.jsonl"  # the user's own message may quote the tag; only a
 typed.write_text(json.dumps({"type": "user", "message": {"content": "<cross-session-message 얘기 말고 push 해"}},
                             ensure_ascii=False), "utf-8")
 assert creator_push("git push origin HEAD:main", transcript_path=str(typed)) == 0
+for kind, code in (("human", 0), ("peer", 2)):  # another window stays one even without the meta mark
+    typed.write_text(json.dumps({"type": "user", "origin": {"kind": kind}, "message": {"content": "push 해"}},
+                                ensure_ascii=False), "utf-8")
+    assert creator_push("git push origin HEAD:main", transcript_path=str(typed)) == code, kind
 print("ok  Creator push checks the ledger: unreported or only-delegated commits blocked, reported ones pass, "
       "own-folder commits and branch deletes pass")
 

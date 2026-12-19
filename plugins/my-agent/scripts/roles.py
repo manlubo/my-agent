@@ -1,7 +1,8 @@
 """Role definitions shared by the hooks.
 
-Plugin roles: plugins/my-agent/roles/<name>.md, run as `claude --agent my-agent:<name>`.
-Project roles: <project>/doc/roles/<name>.md, run as `claude --agent <name>`. The hooks write the launch file
+Plugin roles: plugins/my-agent/roles/<name>.md, run as `claude --agent my-agent:<name> -n <name>`.
+Project roles: <project>/doc/roles/<name>.md, run as `claude --agent <name> -n <name>` (-n names the window: other
+windows send it messages by that name). The hooks write the launch file
 .claude/agents/<name>.md from it: Claude Code asks before every Claude edit under .claude/, hooks it does not ask.
 
 A role file starts with its rules, then the instructions its session gets:
@@ -234,8 +235,10 @@ def describe(key: str, roles: dict[str, dict], git: bool = True) -> str:
     else:
         lines.append(f"- 쓸 수 있는 곳: {', '.join(map(label, me['writes']))}. 그 밖의 파일은 담당 역할에 맡긴다.")
     if git and me["writes"] != []:
-        lines.append("- 커밋: `git add <파일>`로 자기 파일만 올린다. `git add .`, `git add -A`, `git commit -a`, "
-                     "다른 역할이 올려 둔 파일이 섞인 커밋은 훅이 막는다.")
+        # named paths: what another role staged stays out, so nobody waits for the other's commit
+        lines.append("- 커밋: `git commit -m \"<메시지>\" -- <자기 파일>`로 자기 파일만 커밋한다(새 파일은 먼저 "
+                     "`git add <파일>`). 다른 역할이 올려 둔 파일은 이 커밋에 섞이지 않는다. `git add .`, `git add -A`, "
+                     "`git commit -a`, 경로 없이 남의 파일이 섞인 커밋은 훅이 막는다.")
     if "*" in me["mcp"]:
         lines.append("- MCP: 모두 쓸 수 있다")
     else:
@@ -254,7 +257,7 @@ def describe(key: str, roles: dict[str, dict], git: bool = True) -> str:
                      else f"- push: 불가. {', '.join(pushers) or '아무도'}가 한다.")
     if boss and boss != key:
         lines.append(f"- 일 받기: {roles[boss]['title']}가 SendMessage로 일을 준다. 사용자에게 직접 묻지 않고, 확인·결정이 필요하면 "
-                     f"{roles[boss]['title']}에게 보낸다.")
+                     f"{roles[boss]['title']}에게 보낸다. 받는 이 이름은 `{boss.split(':')[-1]}`이다.")
         lines.append(f"- 완료 보고: 일이 끝나면 {roles[boss]['title']}에게 SendMessage로 `완료 보고: <한 일>, "
                      + ("" if me["writes"] == [] else "커밋 <해시>, " if git else "바꾼 파일, ")
                      + "확인한 것, 확인 못 한 것`을 보낸다. 질문은 이 머리말 없이 보낸다.")
@@ -266,7 +269,9 @@ def describe(key: str, roles: dict[str, dict], git: bool = True) -> str:
     if key == boss:  # every role, also those that own nothing, so work can be given out
         team = [f"{k}({r['rules'].get('description') or '설명 없음'})" for k, r in roles.items()
                 if k != key and not k.startswith(PREFIX)]
-        lines.append(f"- 역할 창: {', '.join(team)}. 사용자가 `claude --agent <이름>`으로 띄운다." if team else
+        # -n: the window answers to its role name, so SendMessage needs no guessing
+        lines.append(f"- 역할 창: {', '.join(team)}. 사용자가 `claude --agent <이름> -n <이름>`으로 띄운다. SendMessage의 "
+                     "받는 이는 그 이름이다." if team else
                      "- 역할 창: 아직 없다. 필요하면 `my-agent:recruit`로 만든다.")
     return "\n".join(lines)
 

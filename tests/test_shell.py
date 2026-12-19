@@ -156,6 +156,9 @@ assert run(DEV, "Bash", "git commit -am x") == 2
 assert run(DEV, "Bash", 'git commit -am"fix bug"') == 2, "-a with the message attached"
 git("add", "README.md")
 assert run(DEV, "Bash", "git commit -m x") == 2, "README.md staged by someone else"
+(proj / "src/a.py").write_text("changed", "utf-8")
+assert run(DEV, "Bash", "git commit -m x -- src/a.py") == 0, "named paths leave what someone else staged out"
+(proj / "src/a.py").write_text("x", "utf-8")
 assert run(None, "Bash", "git commit -m x") == 0, "no role: no limit"
 git("reset", "-q")
 assert run(DEV, "Bash", "git commit -m x") == 0

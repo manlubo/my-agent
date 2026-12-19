@@ -1,7 +1,7 @@
 """SessionStart: a role session gets its instructions plus the boundaries its rules set (see roles.py).
 
-Plugin roles run as `claude --agent my-agent:<role>`, project roles as `claude --agent <role>`. The agent files
-have empty bodies so Claude Code keeps its default system prompt; the role text comes from here.
+Plugin roles run as `claude --agent my-agent:<role> -n <role>`, project roles as `claude --agent <role> -n <role>`.
+The agent files have empty bodies so Claude Code keeps its default system prompt; the role text comes from here.
 """
 import json
 import sys

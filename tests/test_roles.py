@@ -170,7 +170,7 @@ ctx = json.loads(hook("role-context.py", hook_event_name="SessionStart", agent_t
 text = ctx["hookSpecificOutput"]["additionalContext"]
 assert text.startswith("# 역할") and "쓸 수 있는 곳: src, tests, 임시 폴더" in text and "이 역할만 쓰는 곳: src" in text
 assert "doc/planning(Creator)" in text and "doc/roles(Creator)" in text
-assert "- 일 받기: Creator가 SendMessage로 일을 준다" in text
+assert "- 일 받기: Creator가 SendMessage로 일을 준다" in text and "받는 이 이름은 `creator`이다" in text
 assert "git" not in text and "커밋" not in text and "push" not in text and "바꾼 파일" in text, "no git: no git advice"
 subprocess.run(["git", "init", "-q", str(proj)], check=True)
 text = json.loads(hook("role-context.py", hook_event_name="SessionStart", agent_type="dev").stdout)[
@@ -402,7 +402,7 @@ assert write("reader", "notes.txt") == 2 and "읽기 전용" in describe("reader
 reader_text = describe("reader", load(proj), git=True)
 assert "커밋 <해시>" not in reader_text and "- 커밋:" not in reader_text, "a read-only role has nothing to commit"
 role("wide", "description: w\nwrites: [*]")
-assert "- 커밋: `git add <파일>`" in describe("wide", load(proj), git=True), "an unlimited role commits its own files too"
+assert "- 커밋: `git commit -m" in describe("wide", load(proj), git=True), "an unlimited role commits its own files too"
 (proj / "doc/roles/wide.md").unlink()
 (proj / "doc/roles/reader.md").unlink()
 print("ok  writes: [] is read-only and passes the check; 적절하지 않으면 is not a vague word")
