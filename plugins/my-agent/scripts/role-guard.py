@@ -11,7 +11,8 @@ testers, under doc/roles.
 - A role uses only the MCP servers its `mcp` lists (none when left out): MCP tools change things outside the
   files the other rules watch (GitHub, databases), so they are held by name.
 - A role window does not start another Claude session and does not ask the user (AskUserQuestion): only the
-  approver's window has the user.
+  approver's window has the user. Role windows are opened by the user, or inside herdr by the approver with
+  panes.py, which starts nothing but the project's roles.
 A session's subagents follow the session's role. Any error while checking a tool call blocks it. Works the same
 in a project without git: the git rules simply never apply.
 
@@ -43,6 +44,7 @@ VAULT_SCRIPTS = re.compile(r"setup-[\w-]+\.sh|allocate-address\.sh|wiki-lock\.sh
 CLAUDE_MANAGE = {"plugin", "plugins", "mcp", "config", "doctor", "update", "install", "auth", "agents", "--version",
                  "-v", "--help", "-h"}
 
+HERDR = {"hc", "herdr-core", "herdr-app"}  # they start programs in other terminals
 LEDGER = Path("doc") / "planning" / "ledger.md"
 HEX = re.compile(r"\b[0-9a-f]{7,40}\b")
 BASELINE = re.compile(r"기준 커밋:\s*([0-9a-f]{7,40})")
@@ -180,12 +182,22 @@ def unreported_commits(raw: str, project: Path, cwd: Path, own: list[str], ps: b
     return missing
 
 
-def starts_claude(data: dict, project: Path) -> bool:
+def shell_calls(data: dict, project: Path) -> tuple:
     if data.get("tool_name") not in SHELL_TOOLS:
-        return False
+        return ()
     raw = str((data.get("tool_input") or {}).get("command", ""))
-    found = calls(raw, Path(data.get("cwd") or project).resolve(), data.get("tool_name") == "PowerShell")
-    return any(c.prog == "claude" and (not c.args or c.args[0].lower() not in CLAUDE_MANAGE) for c in found)
+    return calls(raw, Path(data.get("cwd") or project).resolve(), data.get("tool_name") == "PowerShell")
+
+
+def starts_claude(data: dict, project: Path) -> bool:
+    """Does this shell call start a Claude session itself, or through herdr (hc run claude, hc send t "claude ...")?"""
+    return any(c.prog == "claude" and (not c.args or c.args[0].lower() not in CLAUDE_MANAGE)
+               or c.prog in HERDR and any("claude" in a.lower() for a in c.args) for c in shell_calls(data, project))
+
+
+def opens_panes(data: dict, project: Path) -> bool:
+    """Does this shell call run panes.py, which opens role windows?"""
+    return any(a.replace("\\", "/").lower().endswith("scripts/panes.py") for c in shell_calls(data, project) for a in c.args)
 
 
 def user_turn(data: dict, tasks: bool = False) -> bool:
@@ -267,9 +279,15 @@ def guard(data: dict) -> int:
             return block(f"이 창은 사용자에게 묻지 않습니다(사용자는 {roles[boss]['title']} 창만 봅니다). 질문은 "
                          f"{roles[boss]['title']}에게 SendMessage로 보내고 답을 기다리세요.")
         return 0
+    opener = roles[boss]["title"] if boss else "사용자"
     if me and starts_claude(data, project):
         return block("역할 창에서는 Claude 세션을 새로 띄울 수 없습니다(새 세션은 이 역할의 규칙 밖에서 돕니다). "
-                     "다른 창이 필요하면 Creator에게 요청하세요.")
+                     f"역할 창은 {opener}가 띄웁니다. 다른 창이 필요하면 {opener}에게 요청하세요."
+                     if key != boss else
+                     "Claude 세션을 직접 띄울 수 없습니다(새 세션은 역할 규칙 밖에서 돕니다). 역할 창은 경계 안내의 "
+                     "`역할 창:` 줄에 적힌 방법으로 띄우세요.")
+    if me and key != boss and opens_panes(data, project):
+        return block(f"역할 창은 {opener}가 띄웁니다. 다른 창이 필요하면 {opener}에게 요청하세요.")
     ps = data.get("tool_name") == "PowerShell"
     raw = str((data.get("tool_input") or {}).get("command", "")) if data.get("tool_name") in SHELL_TOOLS else ""
     cwd = Path(data.get("cwd") or project).resolve()

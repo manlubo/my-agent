@@ -226,9 +226,10 @@ def label(area: str) -> str:
     return SPECIAL.get(area, area)
 
 
-def describe(key: str, roles: dict[str, dict], git: bool = True, sub: bool = False) -> str:
+def describe(key: str, roles: dict[str, dict], git: bool = True, sub: bool = False, launcher: str = "") -> str:
     """The rules of one role, as the session is told them. git: the project is a git repository. sub: as a
-    subagent of that session is told them: the same limits, none of the window's dealings with other windows."""
+    subagent of that session is told them: the same limits, none of the window's dealings with other windows.
+    launcher: the command that opens role windows, when the approver can run it (inside herdr)."""
     me = roles[key]
     lines = ["## 경계 (훅이 강제한다)"]
     if me["writes"] is None:
@@ -290,7 +291,9 @@ def describe(key: str, roles: dict[str, dict], git: bool = True, sub: bool = Fal
         team = [f"{k}({r['rules'].get('description') or '설명 없음'})" for k, r in roles.items()
                 if k != key and not k.startswith(PREFIX)]
         # -n: the window answers to its role name, so SendMessage needs no guessing
-        lines.append(f"- 역할 창: {', '.join(team)}. 사용자가 `claude --agent <이름> -n <이름>`으로 띄운다. SendMessage의 "
+        how = (f"창이 없으면 `{launcher} <이름>`으로 직접 띄운다(herdr의 이 탭에서 쉬고 있는 pane을 쓰고, 없으면 "
+               "pane을 나눈다. 이름을 빼면 모든 역할). 그 명령이 안 되면 사용자가" if launcher else "사용자가")
+        lines.append(f"- 역할 창: {', '.join(team)}. {how} `claude --agent <이름> -n <이름>`으로 띄운다. SendMessage의 "
                      "받는 이는 그 이름이다." if team else
                      "- 역할 창: 아직 없다. 필요하면 `my-agent:recruit`로 만든다.")
     return "\n".join(lines)
@@ -380,7 +383,9 @@ def launch_files(project: Path) -> list[Path]:
 
 def context(key: str, roles: dict, project: Path) -> str:
     """What a role's session is told when it starts: its body, then the boundaries its rules set."""
-    return roles[key]["body"].rstrip() + "\n\n" + describe(key, roles, (project / ".git").exists())
+    # inside herdr the approver opens the role windows itself, as panes beside its own (panes.py)
+    launcher = f'python3 "{(PLUGIN / "scripts" / "panes.py").as_posix()}"' if os.environ.get("HC_TERMINAL_ID") else ""
+    return roles[key]["body"].rstrip() + "\n\n" + describe(key, roles, (project / ".git").exists(), launcher=launcher)
 
 
 def sub_context(key: str, roles: dict, project: Path, agent: str) -> str:

@@ -61,6 +61,8 @@ allowed = [
     "ls 2>/dev/null && cat README.md 2>&1",
     "sed -n 1p README.md",
     "claude plugin list",
+    "hc ls --table",
+    "hc read t3",
     "claude --version",
     "python3 -c \"import sys; sys.stdout.write('hi')\"",
     "python3 -c \"print(open('app.json').read())\"",
@@ -95,6 +97,9 @@ blocked = [
     "sed -i s/a/b/ README.md",
     'claude -p "x"',
     "claude --agent my-agent:creator",
+    "hc run --bg claude",
+    'hc send t3 "claude --agent web -n web"',
+    'python3 "C:/plugins/my-agent/scripts/panes.py" web',
     "cd $(mktemp -d) && rm -rf ../x",
     # comments, quotes and escapes read the way the shell reads them
     "# '\ngit push\n# '",
@@ -148,6 +153,11 @@ for cmd in ps_blocked:
 assert run(DEV, "Monitor", "echo x > README.md") == 2, "Monitor runs shell commands too"
 assert run(DEV, "Monitor", "tail -f src/a.py") == 0
 print(f"ok  PowerShell: {len(ps_allowed)} pass, {len(ps_blocked)} blocked; Monitor is checked")
+
+# only the Creator opens role windows, and only through panes.py
+assert run(CREATOR, "Bash", 'python3 "C:/plugins/my-agent/scripts/panes.py" web') == 0
+assert run(CREATOR, "Bash", "hc run --bg claude") == 2 and run(CREATOR, "Bash", "claude --agent web") == 2
+assert run(None, "Bash", "hc run --bg claude") == 0, "no role: no limit"
 
 # a commit carries what is staged, whoever staged it
 (proj / "README.md").write_text("changed", "utf-8")

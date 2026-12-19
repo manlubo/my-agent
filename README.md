@@ -30,7 +30,7 @@ claude plugin install my-agent@my-agent --scope project
 
 1. Creator 창을 띄운다: `claude --agent my-agent:creator -n creator`. `-n`은 창 이름이고, 창끼리는 이 이름으로 메시지를 보낸다.
 2. 역할을 만든다: Creator에게 "web 역할 만들어 줘"처럼 말한다. `recruit` 스킬이 인터뷰, 평가 케이스, 시험(role-sim), 독립 채점(role-grader)을 거쳐 `doc/roles/<이름>.md`를 만든다.
-3. 역할 창을 새 터미널에서 띄운다: `claude --agent <이름> -n <이름>`. Creator가 그 이름으로 SendMessage를 보내 명세를 준다.
+3. 역할 창을 새 터미널에서 띄운다: `claude --agent <이름> -n <이름>`. Creator가 그 이름으로 SendMessage를 보내 명세를 준다. herdr 안에서는 Creator가 직접 띄운다: 같은 탭에서 쉬고 있는 pane을 쓰고, 없으면 pane을 나눈다(`scripts/panes.py`).
 4. 역할 창은 승인 창을 띄우지 않는다. 승인이 필요한 호출은 Creator에게 요청하고, Creator가 사용자에게 묻는다. 승인은 그 호출 한 번에만 쓰인다(`doc/planning/permissions.md`).
 5. 테스트·빌드처럼 자주 도는 명령은 프로젝트 `.claude/settings.json`의 `permissions.allow`에 넣어 둔다(예: `"Bash(npm test *)"`, PowerShell 도구는 `"PowerShell(npm test *)"`). 그 명령은 승인 없이 돌고 모든 역할에 적용된다. `writes`·`push`·`mcp` 규칙은 그대로 강제된다.
 
@@ -72,4 +72,4 @@ mcp: []
 python -I tests/test_roles.py
 ```
 
-`tests/` 아래 6개 파일을 각각 실행한다.
+`tests/` 아래 7개 파일을 각각 실행한다.
