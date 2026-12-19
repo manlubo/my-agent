@@ -8,7 +8,7 @@ A role file starts with its rules, then the instructions its session gets:
     ---
     description: 한 줄 설명       # project roles: shown for the agent
     model: sonnet                # project roles, optional
-    writes: [src, tests, temp]   # the only places it may write; leave out for no limit
+    writes: [src, tests, temp]   # the only places it may write; [*] for no limit; left out, nowhere (check() says so)
     owns: [src]                  # places only this role may write
     push: false                  # may run git push (commits are checked against the ledger)
     mcp: [playwright]            # the only MCP servers it may use, named as /mcp shows them; leave out for none,
@@ -43,7 +43,7 @@ SESSIONS = CONFIG / "my-agent-sessions"  # session id -> the role it started as 
 NAME = re.compile(r"[a-z][a-z0-9-]*")
 MODEL = re.compile(r"[\w.\[\]-]+")
 SECTIONS = ("하지 않을 일", "애매할 때", "완료 기준")  # a project role's body must have these
-VAGUE = re.compile(r"적절[히하한]|최대한|전문가(?:답게|처럼|다운)|고품질|퀄리티|알아서|\d+\s*년\s*차")
+VAGUE = re.compile(r"적절(?:히|한|하게)|최대한|전문가(?:답게|처럼|다운)|고품질|퀄리티|알아서|\d+\s*년\s*차")
 MAX_BODY, MIN_EVALS = 150, 5
 EDIT_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
 
@@ -123,11 +123,11 @@ def _role(path: Path) -> dict:
     text = path.read_text("utf-8", errors="replace")
     rules, body = split_frontmatter(text)
     writes, owns, mcp = rules.get("writes"), rules.get("owns"), rules.get("mcp")
-    # a malformed rule limits rather than frees: no rules block, or writes that is not a list, means nowhere
-    # (check() reports both)
+    # a missing or malformed rule limits rather than frees: no rules block, no writes, or writes that is not a list,
+    # means nowhere (check() reports each); only [*] means no limit, as for mcp
+    ok = fenced(text) and isinstance(writes, list)
     return {"title": path.stem.capitalize(), "rules": rules,
-            "writes": [] if not fenced(text) else None if "writes" not in rules else writes if isinstance(
-                writes, list) else [],
+            "writes": None if ok and "*" in writes else writes if ok else [],
             "owns": owns if isinstance(owns, list) else [], "push": rules.get("push") is True,
             "mcp": mcp if isinstance(mcp, list) else [], "body": body,
             "path": path}
@@ -233,9 +233,9 @@ def describe(key: str, roles: dict[str, dict], git: bool = True) -> str:
         lines.append("- 쓸 수 있는 곳: 없음(읽기 전용 역할). 바꿀 것은 담당 역할에 맡긴다.")
     else:
         lines.append(f"- 쓸 수 있는 곳: {', '.join(map(label, me['writes']))}. 그 밖의 파일은 담당 역할에 맡긴다.")
-        if git:
-            lines.append("- 커밋: `git add <파일>`로 자기 파일만 올린다. `git add .`, `git add -A`, `git commit -a`, "
-                         "다른 역할이 올려 둔 파일이 섞인 커밋은 훅이 막는다.")
+    if git and me["writes"] != []:
+        lines.append("- 커밋: `git add <파일>`로 자기 파일만 올린다. `git add .`, `git add -A`, `git commit -a`, "
+                     "다른 역할이 올려 둔 파일이 섞인 커밋은 훅이 막는다.")
     if "*" in me["mcp"]:
         lines.append("- MCP: 모두 쓸 수 있다")
     else:
@@ -253,13 +253,21 @@ def describe(key: str, roles: dict[str, dict], git: bool = True) -> str:
                      + (" 사용자가 시작했거나 답한 턴에서만 한다." if key == boss else "") if me["push"]
                      else f"- push: 불가. {', '.join(pushers) or '아무도'}가 한다.")
     if boss and boss != key:
-        lines.append(f"- 일 받기: {roles[boss]['title']}가 SendMessage로 일을 준다. 사용자에게 직접 묻지 않고, 물을 것은 "
+        lines.append(f"- 일 받기: {roles[boss]['title']}가 SendMessage로 일을 준다. 사용자에게 직접 묻지 않고, 확인·결정이 필요하면 "
                      f"{roles[boss]['title']}에게 보낸다.")
         lines.append(f"- 완료 보고: 일이 끝나면 {roles[boss]['title']}에게 SendMessage로 `완료 보고: <한 일>, "
-                     + ("커밋 <해시>, " if git else "바꾼 파일, ")
+                     + ("" if me["writes"] == [] else "커밋 <해시>, " if git else "바꾼 파일, ")
                      + "확인한 것, 확인 못 한 것`을 보낸다. 질문은 이 머리말 없이 보낸다.")
         lines.append(f"- 권한: 이 창은 사용자에게 승인을 묻지 않는다. 승인이 필요한 호출은 훅이 거절하며 요청 id를 준다. "
-                     f"{roles[boss]['title']}에게 SendMessage로 `권한 요청 <id>: <한 줄 요약>`을 보내고, 승인 답이 오면 같은 호출을 그대로 다시 한다.")
+                     f"{roles[boss]['title']}에게 SendMessage로 `권한 요청 <id>: <한 줄 요약>`을 보내고, 승인 답이 오면 같은 호출을 그대로 "
+                     "다시 한다. 승인은 그 호출 한 번에만 쓰인다.")
+        # shortcut: role-to-role messages are not checked (a hook cannot tell who the recipient is); they approve nothing
+        lines.append(f"- 다른 역할 창: 질문은 SendMessage로 직접 해도 된다. 일을 넘기거나 승인을 구하는 것은 {roles[boss]['title']}를 거친다.")
+    if key == boss:  # every role, also those that own nothing, so work can be given out
+        team = [f"{k}({r['rules'].get('description') or '설명 없음'})" for k, r in roles.items()
+                if k != key and not k.startswith(PREFIX)]
+        lines.append(f"- 역할 창: {', '.join(team)}. 사용자가 `claude --agent <이름>`으로 띄운다." if team else
+                     "- 역할 창: 아직 없다. 필요하면 `my-agent:recruit`로 만든다.")
     return "\n".join(lines)
 
 
@@ -279,6 +287,9 @@ def check(project: Path) -> list[str]:
         for field in ("writes", "owns", "mcp"):
             if field in rules and not isinstance(rules[field], list):
                 errors.append(f"{where}: {field}는 [a, b] 형태의 목록이어야 합니다")
+        if "writes" not in rules and fenced(where.read_text("utf-8", errors="replace")):
+            errors.append(f"{where}: writes가 없어 아무 데도 쓸 수 없습니다. 쓸 곳을 [a, b]로 적으세요. 제한 없이는 writes: [*], "
+                          "읽기 전용은 writes: []")
         if "push" in rules and not isinstance(rules["push"], bool):
             errors.append(f"{where}: push는 true나 false여야 합니다")
         for area in (r["writes"] or []) + r["owns"]:

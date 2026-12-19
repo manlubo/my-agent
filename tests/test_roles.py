@@ -63,6 +63,7 @@ def evals(name: str, cases: int = 5, marked: bool = True) -> Path:
 def role(name: str, rules: str, body: str = GOOD_BODY) -> Path:  # with its test cases, as the recruit skill leaves it
     path = proj / f"doc/roles/{name}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
+    rules += "" if "writes:" in rules else "\nwrites: [*]"  # no limit, said out loud
     path.write_text(f"---\n{rules}\n---\n{body}", "utf-8")
     evals(name)
     return path
@@ -362,3 +363,46 @@ assert check() == [] and write("dev", "src/a.py") == 0, "a folder named x.md is 
 assert any("'- 결과:' 줄이 없는 케이스" in e for e in check()), "an empty result line counts as none"
 evals("dev")
 print("ok  quoted # and [text] values parse; an empty case title is reported, not a crash")
+
+# writes left out limits, as push and mcp do: nowhere, reported; [*] says no limit out loud
+(proj / "doc/roles/bare.md").write_text("---\ndescription: b\n---\n" + GOOD_BODY, "utf-8")
+evals("bare")
+assert any("writes가 없어" in e for e in check()), check()
+assert write("bare", "notes.txt") == 2 and write("bare", "src/a.py") == 2
+role("bare", "description: b\nwrites: [*]")
+assert not any("bare" in e for e in check()) and write("bare", "notes.txt") == 0
+assert write("bare", "src/a.py") == 2, "[*] still leaves other roles' folders alone"
+(proj / "doc/roles/bare.md").unlink()
+print("ok  writes left out means nowhere and is reported; [*] means no limit")
+
+# the Creator is told every role, also those that own nothing; role windows may ask each other, not hand work
+role("helper", "description: 문서 정리\nwrites: [notes]")
+creator_text, helper_text = describe(CREATOR, load(proj)), describe("helper", load(proj))
+assert "- 역할 창:" in creator_text and "helper(문서 정리)" in creator_text, creator_text
+assert "- 역할 창:" not in helper_text and "질문은 SendMessage로 직접" in helper_text
+assert "한 번에만 쓰인다" in helper_text
+(proj / "doc/roles/helper.md").unlink()
+print("ok  the Creator sees every role; roles may ask each other; approvals are single-use")
+
+# the recruit skill's test agents may not read the cases they are graded on
+evals_file = str(proj / "doc/roles/dev/evals.md")
+for tester in ("my-agent:role-sim", "my-agent:role-grader"):
+    assert guard(tester, "Read", file_path=evals_file) == 2, tester
+    assert guard(tester, "Read", file_path="\\\\?\\" + evals_file) == 2, "\\\\?\\ prefix"
+    assert guard(tester, "Read", file_path=str(proj / "src/a.py")) == 0
+assert guard(CREATOR, "Read", file_path=evals_file) == 0 and guard("dev", "Read", file_path=evals_file) == 0
+assert hook("role-guard.py", agent_type="my-agent:role-sim", agent_id="a7", session_id=creator_session, tool_name="Read",
+            tool_input={"file_path": evals_file}).returncode == 2, "as the Creator's subagent, the way it really runs"
+print("ok  role-sim and role-grader cannot read doc/roles; everyone else can")
+
+# writes: [] is a read-only role, not a mistake; "적절하지 않으면" is a plain rule
+role("reader", "description: r\nwrites: []", GOOD_BODY + "\n- 범위에 적절하지 않으면 Creator에게 넘긴다.\n")
+assert not any("reader" in e for e in check()), check()
+assert write("reader", "notes.txt") == 2 and "읽기 전용" in describe("reader", load(proj))
+reader_text = describe("reader", load(proj), git=True)
+assert "커밋 <해시>" not in reader_text and "- 커밋:" not in reader_text, "a read-only role has nothing to commit"
+role("wide", "description: w\nwrites: [*]")
+assert "- 커밋: `git add <파일>`" in describe("wide", load(proj), git=True), "an unlimited role commits its own files too"
+(proj / "doc/roles/wide.md").unlink()
+(proj / "doc/roles/reader.md").unlink()
+print("ok  writes: [] is read-only and passes the check; 적절하지 않으면 is not a vague word")

@@ -2,7 +2,8 @@
 
 A call that would prompt is denied and logged in doc/planning/permissions.md with an id; the window sends the id to
 the approver, who asks the user and sets the row to 승인 or 거절 (role-guard lets it do so only in a turn the user
-started or answered). The same call from the same role then runs. Edits inside the role's writes and MCP servers its
+started or answered). The same call from the same role then runs once; the row becomes 사용됨, and the next such
+call asks again. Edits inside the role's writes and MCP servers its
 mcp lists run without asking: the role file is the approval. Plain sessions and the approver's own window
 keep the normal dialog: the user is there.
 Self-check: python -I tests/test_permission_relay.py from the my-agent repo root.
@@ -23,7 +24,8 @@ SHOWN = {"command", "description", "timeout", "file_path", "notebook_path", "con
 HEADER = """# 권한 요청
 
 다른 역할 창이 승인을 요청한 호출. 행은 훅이 추가한다. Creator가 사용자에게 물어 답을 받은 뒤 상태를 `승인` 또는
-`거절`로 바꾼다. 승인은 같은 역할의 똑같은 호출에만 적용된다.
+`거절`로 바꾼다. 승인은 같은 역할의 똑같은 호출 한 번에만 쓰인다. 쓰이면 `사용됨`이 되고, 같은 호출을 다시 하면
+`대기`로 돌아가 다시 묻는다.
 
 | id | 시각 | 역할 | 요청 | 상태 |
 |---|---|---|---|---|
@@ -62,6 +64,18 @@ def state_of(rows: list[str], rid: str) -> str | None:
     return None
 
 
+def set_row(path, rows: list[str], rid: str, state: str, when: str | None = None) -> None:
+    """Rewrite the request's row with a new state (and time)."""
+    out = []
+    for row in rows:
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", row.strip().strip("|"))]
+        if row.lstrip().startswith("|") and cells[0] == rid:
+            cells[1], cells[-1] = when or cells[1], state
+            row = "| " + " | ".join(cells) + " |"
+        out.append(row)
+    path.write_text("\n".join(out) + "\n", "utf-8")
+
+
 def decide(behavior: str, message: str = "") -> None:
     decision = {"behavior": behavior, **({"message": message} if message else {})}
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": decision}},
@@ -91,7 +105,8 @@ def main() -> int:
         protected = target and not own and ({".claude", ".git"} & {part.lower() for part in target.parts}
                                             or target.name.lower() == ".mcp.json")  # starts MCP servers
         if tool in EDIT_TOOLS and target and not protected and (own or roles[key]["writes"] is not None
-                                                                 or project in target.parents):
+                                                                 or project in target.parents
+                                                                 or in_area(target, "temp", project)):
             decide("allow")
             return 0
         if tool.startswith("mcp__") and mcp_allowed(roles[key], tool):
@@ -100,18 +115,22 @@ def main() -> int:
         rid, path = request_id(key, tool, inp, str(data.get("cwd") or "")), project / PERMISSIONS
         text = path.read_text("utf-8", errors="replace") if path.is_file() else ""
         rows = text.splitlines()
-        state = state_of(rows, rid)
+        state, now = state_of(rows, rid), time.strftime("%Y-%m-%d %H:%M")
         if state == "승인":
+            set_row(path, rows, rid, "사용됨")  # one approval, one run: a command approved once must not run unasked later
             decide("allow")
         elif state == "거절":
             decide("deny", f"사용자가 권한 요청 {rid}를 거절했습니다. 다른 방법을 찾거나 {boss_title}에게 알리세요.")
-        elif state is not None:
+        elif state is not None and state != "사용됨":
             decide("deny", f"권한 요청 {rid}는 아직 '{state or '대기'}' 상태입니다. {boss_title}의 답을 기다린 뒤 같은 호출을 다시 하세요.")
         else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("a", encoding="utf-8") as f:
-                f.write(HEADER if not rows else "" if text.endswith("\n") else "\n")
-                f.write(f"| {rid} | {time.strftime('%Y-%m-%d %H:%M')} | {roles[key]['title']} | {summary(tool, inp)} | 대기 |\n")
+            if state == "사용됨":  # asked again: the same row waits for a new answer
+                set_row(path, rows, rid, "대기", now)
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with path.open("a", encoding="utf-8") as f:
+                    f.write(HEADER if not rows else "" if text.endswith("\n") else "\n")
+                    f.write(f"| {rid} | {now} | {roles[key]['title']} | {summary(tool, inp)} | 대기 |\n")
             decide("deny", f"이 호출은 사용자 승인이 필요하고, 이 창은 사용자에게 묻지 않습니다. {boss_title}에게 SendMessage로 "
                            f"'권한 요청 {rid}: <무엇을 왜 하려는지 한 줄>'을 보내세요. 승인 답이 오면 같은 호출을 그대로 다시 하세요.")
     except Exception as e:  # never fall back to a dialog in this window

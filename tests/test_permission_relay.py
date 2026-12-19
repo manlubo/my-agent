@@ -52,12 +52,26 @@ assert again["behavior"] == "deny" and "대기" in again["message"] and rid in a
 assert perms.read_text("utf-8").count(f"| {rid} |") == 1, "one row per request"
 set_state(rid, "승인")
 assert ask("dev", "npm install | tee log.txt") == {"behavior": "allow"}
+assert "| 사용됨 |" in next(r for r in perms.read_text("utf-8").splitlines() if r.startswith(f"| {rid} |"))
+reuse = ask("dev", "npm install | tee log.txt")  # one approval, one run
+assert reuse["behavior"] == "deny" and rid in reuse["message"], reuse
+row = next(r for r in perms.read_text("utf-8").splitlines() if r.startswith(f"| {rid} |"))
+assert row.endswith("| 대기 |") and "npm install \\| tee log.txt" in row, row
+perms.write_text(perms.read_text("utf-8").replace(row, row.replace(row.split(" | ")[1], "2020-01-01 00:00")), "utf-8")
+set_state(rid, "승인")
+assert ask("dev", "npm install | tee log.txt") == {"behavior": "allow"}
+ask("dev", "npm install | tee log.txt")  # used, asked again: the row shows when
+row = next(r for r in perms.read_text("utf-8").splitlines() if r.startswith(f"| {rid} |"))
+assert "2020-01-01" not in row and row.endswith("| 대기 |"), row
+assert perms.read_text("utf-8").count(f"| {rid} |") == 1, "the same row asks again"
+set_state(rid, "승인")
+assert ask("dev", "npm install | tee log.txt") == {"behavior": "allow"}
 assert ask("dev", "npm install --force")["behavior"] == "deny", "only the exact call is approved"
 other = ask("dev", "rm -rf build")
 rid2 = other["message"].split("권한 요청 ")[1].split(":")[0]
 set_state(rid2, "거절")
 assert "거절" in ask("dev", "rm -rf build")["message"]
-print("ok  role window: request logged once, waits, runs after 승인, stays denied after 거절, exact call only")
+print("ok  role window: request logged once, waits, runs once after 승인 then asks again, stays denied after 거절, exact call only")
 
 # plan files and the project's own memory sit under a real ~/.claude: still the role's own, not Claude Code settings
 config = ROOT / ".claude"
@@ -74,8 +88,9 @@ key = "".join(c if c.isalnum() else "-" for c in str(proj))
 assert edit("dev", config / "plans/a-plan.md") == "allow"
 assert edit("mem", config / "projects" / key / "memory/note.md") == "allow"
 assert edit("dev", config / "settings.json") == "deny", "Claude Code's own settings still go to the Creator"
-(proj / "doc/roles/ops.md").write_text("---\ndescription: o\n---\n# 역할\n", "utf-8")  # no writes limit
+(proj / "doc/roles/ops.md").write_text("---\ndescription: o\nwrites: [*]\n---\n# 역할\n", "utf-8")  # no writes limit
 assert edit("ops", config / "plans/b-plan.md") == "allow", "a role without a writes limit keeps its plan files too"
+assert edit("ops", HOOK_TEMP / "scratch.txt") == "allow", "and its temp files, as a role that lists temp does"
 assert edit("ops", config / "projects" / key / "memory/n.md") == "allow"
 assert edit("ops", config / "projects/C--other-app/memory/n.md") == "deny", "another project's memory is not its own"
 (proj / "doc/roles/ops.md").unlink()
@@ -166,7 +181,7 @@ def edit_ask(agent: str, path: Path) -> dict | None:
     return json.loads(out)["hookSpecificOutput"]["decision"] if out.strip() else None
 
 
-(proj / "doc/roles/ops.md").write_text("---\ndescription: 운영\n---\n# 역할: Ops\n", "utf-8")  # no writes limit
+(proj / "doc/roles/ops.md").write_text("---\ndescription: 운영\nwrites: [*]\n---\n# 역할: Ops\n", "utf-8")  # no writes limit
 assert edit_ask("dev", proj / "src/a.py") == {"behavior": "allow"}, "role-guard already kept it inside src"
 assert edit_ask("ops", proj / "deploy.yml") == {"behavior": "allow"}
 assert edit_ask("ops", ROOT / "outside.txt")["behavior"] == "deny", "outside the project: ask the user"
@@ -193,7 +208,7 @@ rid4 = blank["message"].split("권한 요청 ")[1].split(":")[0]
 set_state(rid4, "")
 assert ask("dev", "npm audit")["behavior"] == "deny" and perms.read_text("utf-8").count(f"| {rid4} |") == 1
 # Claude Code's settings and git internals always go to the user, even for a role without a writes limit
-for protected in (proj / ".claude/settings.json", proj / ".git/hooks/pre-commit"):
+for protected in (proj / ".claude/settings.json", proj / ".git/hooks/pre-commit", proj / ".mcp.json"):
     assert edit_ask("ops", protected)["behavior"] == "deny", protected
 print("ok  forged rows do not approve; `승인` counts; an empty state does not duplicate rows; .claude/.git go to the user")
 

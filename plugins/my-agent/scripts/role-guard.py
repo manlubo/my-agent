@@ -1,4 +1,5 @@
-"""Rules between roles, read from the role files (see roles.py). Reading is never blocked.
+"""Rules between roles, read from the role files (see roles.py). Reading is blocked only for the recruit skill's
+testers, under doc/roles.
 
 - A role that `owns` a folder is the only one that writes there (Creator: the wiki and doc/planning). Deleting,
   moving or copying over a folder that holds one counts as writing it.
@@ -22,6 +23,7 @@ programs that write files themselves (scripts, make, npm) pass; a role that must
 SessionStart: remember each role session's id; start the ledger (with a baseline commit in a git project).
 PreToolUse: block a forbidden call with exit 2.
   The owner of doc/roles changes role files only in a turn the user started or answered, in the main conversation.
+  The recruit skill's role-sim and role-grader may not read doc/roles (hooks.json sends only those reads here).
 Stop: the owner of doc/roles must leave the role files valid; the .claude/agents launch files follow them.
 Self-check: python -I tests/test_role_guard.py (and test_shell.py) from the repo root.
 """
@@ -36,7 +38,8 @@ from typing import NamedTuple
 
 import transcript
 from roles import (CONFIG, PERMISSIONS, PROJECT_ROLES, TEMP, approver, area_root, check, edit_target, in_area, label,
-                   launch_files, load, mcp_allowed, project_root, remember_session, session_role, sync_agents)
+                   launch_files, load, mcp_allowed, plain_path, project_root, remember_session, session_role,
+                   sync_agents)
 
 SHELL_TOOLS = ("Bash", "PowerShell", "Monitor")
 SEP = re.compile(r"[;&|()\n`]|(?<![^\s;&|()`])[{}](?![^\s;&|()`])")  # sh braces only as words (xargs, find use {})
@@ -900,6 +903,12 @@ def block(message: str) -> int:
 
 def guard(data: dict) -> int:
     project = project_root(data)
+    if data.get("tool_name") == "Read":  # hooks.json runs this only for reads under doc/roles
+        target = (Path(data.get("cwd") or project) / plain_path(str((data.get("tool_input") or {}).get("file_path") or ""))).resolve()
+        tester = str(data.get("agent_type") or "").split(":")[-1] in ("role-sim", "role-grader")
+        if tester and in_dir(target, (project / PROJECT_ROLES).resolve()):
+            return block("평가 중인 역할은 doc/roles를 읽지 않습니다(평가 케이스와 채점 기준이 있습니다). 필요한 것은 프롬프트에 있습니다.")
+        return 0
     roles = load(project)
     event = data.get("hook_event_name")
     if event == "SessionStart":

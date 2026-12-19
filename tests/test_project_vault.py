@@ -69,12 +69,14 @@ with tempfile.TemporaryDirectory() as tmp:
     me.mkdir(parents=True)
     (me / "project-vault.py").write_bytes(HOOK.read_bytes())
     (me / "roles.py").write_bytes((HOOK.parent / "roles.py").read_bytes())
-    for version in ("3.0.0", "3.1.0"):  # created in this order, so 3.1.0 is newest
+    for version in ("3.10.0", "3.9.0", "3.10.0-beta.1"):  # the same time on disk: the higher release wins
         core = mkt / f"obsidian-wiki/{version}/scripts/claude-obsidian.py"
         core.parent.mkdir(parents=True)
         core.touch()
+        os.utime(core.parents[1], (1_700_000_000, 1_700_000_000))
+    core = mkt / "obsidian-wiki/3.10.0/scripts/claude-obsidian.py"
     found = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]);"
                             "import importlib; print(importlib.import_module('project-vault').find_core())", str(me)],
                            capture_output=True, text=True, check=True).stdout.strip()
     assert Path(found) == core.resolve(), found
-    print("ok  installed layout finds newest obsidian-wiki core")
+    print("ok  installed layout finds newest obsidian-wiki core (same time: higher version)")

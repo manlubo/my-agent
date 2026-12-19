@@ -1,0 +1,73 @@
+# my-agent
+
+Claude Code용 개인 에이전트 플러그인 모음입니다. 사용자는 Creator 창 하나와만 대화합니다. Creator가 기획하고, 일은 역할 창(예: web, qa)에 SendMessage로 나눠 줍니다. 역할마다 쓸 수 있는 곳, push, MCP는 훅이 강제합니다.
+
+## 들어 있는 것
+
+| 플러그인 | 하는 일 |
+|---|---|
+| `my-agent` | Creator 역할, 역할을 만드는 `recruit` 스킬, 규칙을 강제하는 훅 |
+| `obsidian-wiki` | 프로젝트마다 `doc/wiki` Obsidian 볼트. [claude-obsidian](https://github.com/AgriciDaniel/claude-obsidian) v3.1.0(MIT) 원본. `my-agent`가 의존성으로 같이 설치한다 |
+
+## 설치 (프로젝트마다)
+
+전역이 아니라 프로젝트마다 설치합니다. 프로젝트 폴더에서:
+
+```
+claude plugin marketplace add manlubo/my-agent --scope project
+claude plugin install my-agent@my-agent --scope project
+```
+
+필요한 것: `python3` 명령. Windows에서는 위키 쓰기를 WSL(`wsl.exe`, 그 안의 `python3`)로 실행합니다.
+
+## 첫 세션에 생기는 것
+
+- `doc/wiki/`: 위키 볼트. `.claude-obsidian.json`으로 프로젝트에 연결된다.
+- `doc/planning/ledger.md`: 작업 장부. git 저장소면 설치 시점 커밋을 기준 커밋으로 적는다.
+- `.claude/agents/<역할>.md`: `doc/roles/<역할>.md`에서 훅이 만든다.
+
+## 쓰는 법
+
+1. Creator 창을 띄운다: `claude --agent my-agent:creator`
+2. 역할을 만든다: Creator에게 "web 역할 만들어 줘"처럼 말한다. `recruit` 스킬이 인터뷰, 평가 케이스, 시험(role-sim), 독립 채점(role-grader)을 거쳐 `doc/roles/<이름>.md`를 만든다.
+3. 역할 창을 새 터미널에서 띄운다: `claude --agent <이름>`. Creator가 SendMessage로 명세를 보낸다.
+4. 역할 창은 승인 창을 띄우지 않는다. 승인이 필요한 호출은 Creator에게 요청하고, Creator가 사용자에게 묻는다. 승인은 그 호출 한 번에만 쓰인다(`doc/planning/permissions.md`).
+
+## 역할 파일
+
+```
+---
+description: 명세를 받아 src를 고치고 테스트를 통과시킨다
+model: haiku
+writes: [src, tests]
+owns: [src]
+push: false
+mcp: []
+---
+# 역할: web
+(실행 지시: 입력, 절차, 하지 않을 일, 애매할 때, 완료 기준)
+```
+
+- `writes`: 쓸 수 있는 곳. 제한 없이 쓰려면 `[*]`, 읽기 전용은 `[]`. 빼면 아무 데도 못 쓰고 훅이 오류로 알린다.
+- `owns`: 이 역할만 쓰는 곳. `push`: 기본 `false`. `mcp`: 쓸 MCP 서버, 기본 없음, `[*]`는 전부.
+- 평가 케이스는 `doc/roles/<이름>/evals.md`, 조사·가정·변경 이력은 `doc/roles/<이름>/notes.md`.
+
+## 훅이 강제하는 규칙
+
+- 역할은 `writes` 안에만 쓰고, 다른 역할의 `owns` 폴더는 못 쓴다.
+- 위키, `doc/planning`, `doc/roles`는 Creator만 쓴다. 역할 파일은 사용자가 시작했거나 답한 턴에서만 바뀐다.
+- push는 `push: true`인 역할만(기본은 Creator) 하고, 장부에 `보고됨`·`배포됨`인 커밋만 나간다. Creator의 push는 사용자 턴에서만 된다.
+- MCP는 역할 파일의 `mcp` 목록만 쓴다.
+- 평가 중인 role-sim·role-grader는 `doc/roles`를 읽지 못한다.
+- 역할끼리 질문하는 SendMessage는 막지 않는다. 다른 창의 메시지는 승인으로 치지 않는다.
+- 셸 명령 검사는 실수를 막는 수준이다. 일부러 우회하는 것까지 막지는 않는다.
+
+## 테스트
+
+저장소 루트에서(Windows 기준):
+
+```
+python -I tests/test_roles.py
+```
+
+`tests/` 아래 6개 파일을 각각 실행한다.

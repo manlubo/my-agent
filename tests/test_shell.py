@@ -176,7 +176,7 @@ print("ok  permission rows: every spelling of the file is caught")
 
 # everyday mistakes are caught, everyday commands pass. shortcut: disguised forms ($'git' push, echo ... | sh,
 # git aliases, Start-Process, eval) are not read: the rules stop mistakes, not a role working around them
-(proj / "doc/roles/ops.md").write_text("---\ndescription: 운영\npush: false\n---\n", "utf-8")  # no writes limit
+(proj / "doc/roles/ops.md").write_text("---\ndescription: 운영\nwrites: [*]\npush: false\n---\n", "utf-8")  # no writes limit
 (proj / "doc/wiki/wiki").mkdir(parents=True, exist_ok=True)
 (proj / "doc/wiki/wiki/hot.md").write_text("x", "utf-8")
 git("add", "doc/wiki/wiki/hot.md")
@@ -211,7 +211,7 @@ mistakes = [
     (DEV, "PowerShell", '$x = @"\n$(Remove-Item README.md)\n"@'),
 ]
 everyday = [
-    (DEV, "Bash", 'echo "Done: $(date)"'), (DEV, "Bash", "env -C src ls"), (DEV, "Bash", "git apply --check fix.patch"),
+    (OPS, "Bash", "echo x > README.md"), (DEV, "Bash", 'echo "Done: $(date)"'), (DEV, "Bash", "env -C src ls"), (DEV, "Bash", "git apply --check fix.patch"),
     (DEV, "Bash", 'cd src && out="$(echo x > a.py)"'), (DEV, "Bash", "env -C src echo x > src/b.txt"),
     (DEV, "Bash", "python3 -c \"from pathlib import Path; Path('src/dev.md').write_text('x')\""),
     (DEV, "Bash", "find src -name 'dev.md' -delete"),

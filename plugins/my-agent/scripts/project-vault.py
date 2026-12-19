@@ -21,8 +21,11 @@ def find_core() -> Path:
     dev = PLUGIN.parent / "obsidian-wiki/scripts/claude-obsidian.py"
     if dev.is_file():
         return dev
-    cached = sorted(PLUGIN.parent.parent.glob("obsidian-wiki/*/scripts/claude-obsidian.py"),
-                    key=lambda p: p.parents[1].stat().st_mtime)
+    def version(name: str) -> tuple:  # 3.10.0 > 3.9.0; 3.1.0 > 3.1.0-beta.1
+        core, pre, tag = name.partition("-")
+        return [int(x) if x.isdigit() else -1 for x in core.split(".")], not pre, tag
+    cached = sorted(PLUGIN.parent.parent.glob("obsidian-wiki/*/scripts/claude-obsidian.py"),  # same time: higher version
+                    key=lambda p: (p.parents[1].stat().st_mtime, version(p.parents[1].name)))
     if not cached:
         raise RuntimeError("obsidian-wiki 플러그인을 찾지 못했습니다")
     return cached[-1]

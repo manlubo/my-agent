@@ -159,11 +159,11 @@ with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
     assert run(proj, tool_name="Write", tool_input={"file_path": note, "content": "x"}) == 0
     print("ok  protected folder follows .claude-obsidian.json")
 
-    # Git Bash and WSL spellings of an absolute path are recognised too
+    # Git Bash and WSL spellings of an absolute path are recognised too (Windows drive paths only)
     posix = proj.resolve().as_posix()
-    for spelled in (f"/{posix[0].lower()}{posix[2:]}", f"/mnt/{posix[0].lower()}{posix[2:]}"):
+    for spelled in (f"/{posix[0].lower()}{posix[2:]}", f"/mnt/{posix[0].lower()}{posix[2:]}") if os.name == "nt" else ():
         assert run(proj, **sh(f"rm {spelled}/doc/planning/x.md")) == 2, spelled
-    print("ok  /c/... and /mnt/c/... paths recognised")
+    print("ok  /c/... and /mnt/c/... paths recognised" if os.name == "nt" else "skip  /c/... paths: not Windows")
 
     # only the Creator session pushes
     pushes = [sh("git push"), sh("git push origin main"), sh("git -C repo push"), sh("cd x && git push -u origin b"),
