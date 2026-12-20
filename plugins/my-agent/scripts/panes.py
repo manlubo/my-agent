@@ -69,8 +69,11 @@ def place(me: dict, held: list[dict]) -> tuple[dict, str]:
 
 def tool(name: str, *args: str) -> dict:
     """The JSON a herdr command prints: hc (the terminals) or herdr-app (the window)."""
+    # herdr wraps what one terminal sends to a pane where an agent has run as a message (<hc from="t1">...</hc>),
+    # and the shell left in that pane then runs the tag: what this types goes without a sender
+    env = {k: v for k, v in os.environ.items() if k != "HC_TERMINAL_ID"} if args[:1] == ("send",) else None
     out = subprocess.run([shutil.which(name) or name, *args], capture_output=True, text=True, encoding="utf-8",
-                         errors="replace", timeout=30, stdin=subprocess.DEVNULL)
+                         errors="replace", timeout=30, stdin=subprocess.DEVNULL, env=env)
     if out.returncode:
         raise RuntimeError(f"{name} {args[0]}: {(out.stderr or out.stdout).strip()[:200]}")
     return json.loads(out.stdout or "{}")

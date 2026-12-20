@@ -76,7 +76,6 @@ def clear_later(terminal: str, path: str, start: int) -> None:
 def clear(terminal: str, path: str, start: int, wait: float = 1.0) -> bool:
     """Type /clear into the terminal once its turn is over. Not when another message started a turn meanwhile:
     that turn decides again when it ends."""
-    os.environ.pop("HC_TERMINAL_ID", None)  # herdr wraps what a terminal sends to another as a message, not a command
     from panes import hc
     time.sleep(2 * wait)  # the hook that started this is still inside the turn
     for _ in range(60):

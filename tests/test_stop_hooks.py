@@ -143,7 +143,6 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "함께 지워진" in typed[-1][2] and "이어서 이것도 해 주세요" in typed[-1][2] and "\n" not in typed[-1][2]
     panes.hc = lambda *a: typed.append(a) or {"status": {"state": states.pop(0) if len(states) > 1 else states[0]}}
     states[:] = ["working", "done"]
-    assert "HC_TERMINAL_ID" not in os.environ, "a send with a sender arrives as a message, not a command"
     typed.clear()
     assert not hookmod.clear("t9", transcript(*big, relayed("이어서 이것도")), 2, wait=0), "a new message keeps its context"
     states[:] = ["working"]

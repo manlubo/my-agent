@@ -18,6 +18,17 @@ def term(address: str, tab: str = "tab1", busy: bool = False, role: str | None =
             "parent": None, **more}
 
 
+import panes  # noqa: E402
+
+# a pane where Claude ran before gets a send from a terminal wrapped as a message: what the launcher types has no sender
+seen, real, os.environ["HC_TERMINAL_ID"] = [], panes.subprocess.run, "t1"
+panes.subprocess.run = lambda cmd, **kw: seen.append(kw.get("env")) or subprocess.CompletedProcess(cmd, 0, "{}", "")
+panes.hc("send", "t2", "claude --agent web -n web")
+panes.hc("get", "t2")
+panes.subprocess.run = real
+del os.environ["HC_TERMINAL_ID"]
+assert seen[0] is not None and "HC_TERMINAL_ID" not in seen[0] and seen[1] is None, seen
+
 me = term("t1", busy=True)
 assert plan(me, [me], ["web", "qa"]) == [("web", "new", None), ("qa", "new", None)], "no other pane: split one off each"
 assert plan(me, [me, term("t2"), term("t3", busy=True)], ["web", "qa"]) == [("web", "reuse", "t2"), ("qa", "new", None)], \
