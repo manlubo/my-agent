@@ -60,6 +60,7 @@ mcp: []
 - push는 `push: true`인 역할만(기본은 Creator) 하고, 장부에 `보고됨`·`배포됨`인 커밋만 나간다. Creator의 push는 사용자 턴에서만 된다.
 - MCP는 역할 파일의 `mcp` 목록만 쓴다.
 - 역할 창이 부른 서브에이전트는 그 역할의 규칙을 따른다. 쓰기·push·MCP는 훅이 똑같이 막고, 역할 지시는 훅이 서브에이전트에게 넣어 준다(찾아보기만 하는 Explore·Plan은 제외). 검증은 `my-agent:verifier`가 그 역할의 완료 기준으로 판정한다.
+- 서브에이전트의 모델은 부른 창의 모델을 물려받는다. 역할 창이 sonnet보다 높은 모델(opus, fable)로 돌 때만, 조각 작업(general-purpose)을 sonnet으로 부르라고 훅이 안내한다. 검증(`my-agent:verifier`)은 낮추지 않는다.
 - 평가 중인 role-sim·role-grader는 `doc/roles`를 읽지 못한다.
 - 역할끼리 질문하는 SendMessage는 막지 않는다. 다른 창의 메시지는 승인으로 치지 않는다.
 - 셸 명령 검사는 실수를 막는 수준이다. 일부러 우회하는 것까지 막지는 않는다.

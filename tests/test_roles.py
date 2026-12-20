@@ -402,8 +402,21 @@ creator_text, helper_text = describe(CREATOR, load(proj)), describe("helper", lo
 assert "- 역할 창:" in creator_text and "helper(문서 정리)" in creator_text, creator_text
 assert "- 역할 창:" not in helper_text and "질문은 SendMessage로 직접" in helper_text
 assert "한 번에만 쓰인다" in helper_text
+# pieces of work run on sonnet only when that is cheaper than the window's own model; the verifier keeps the window's
+pinned = "`model`을 `sonnet`으로"
+assert pinned not in helper_text and pinned not in describe("helper", load(proj), model="claude-sonnet-5-5")
+assert pinned not in describe("helper", load(proj), model="claude-haiku-5-5"), "never dearer than the window"
+for high in ("claude-opus-5-5", "claude-fable-5-2", "opus[1m]"):
+    assert pinned in describe("helper", load(proj), model=high), high
+assert "verifier`)에는 지정하지 않는다" in describe("helper", load(proj), model="claude-opus-5-5")
+assert pinned not in describe(CREATOR, load(proj), model="claude-opus-5-5")
+assert pinned not in describe("helper", load(proj), sub=True, model="claude-opus-5-5"), "a subagent calls none"
+started = lambda **d: json.loads(hook("role-context.py", hook_event_name="SessionStart", agent_type="helper", **d).stdout)[
+    "hookSpecificOutput"]["additionalContext"]
+assert pinned in started(model="claude-opus-5-5") and pinned not in started() and pinned not in started(model="claude-haiku-5-5")
 (proj / "doc/roles/helper.md").unlink()
-print("ok  the Creator sees every role; roles may ask each other; approvals are single-use")
+print("ok  the Creator sees every role; roles may ask each other; approvals are single-use; pieces run on sonnet "
+      "only under a higher model")
 
 # the recruit skill's test agents may not read the cases they are graded on
 evals_file = str(proj / "doc/roles/dev/evals.md")

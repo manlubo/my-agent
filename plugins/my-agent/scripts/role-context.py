@@ -36,7 +36,8 @@ def main() -> int:
         event, key = "SubagentStart", session_role(data, roles)  # the role of the session that called it
         text = sub_context(key, roles, project, agent) if key else ""
     else:
-        event, text = "SessionStart", context(agent, roles, project) if agent in roles else ""
+        model = str(data.get("model") or "")  # SessionStart may carry it
+        event, text = "SessionStart", context(agent, roles, project, model) if agent in roles else ""
     if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}},
                          ensure_ascii=False))

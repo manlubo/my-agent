@@ -47,6 +47,7 @@ SECTIONS = ("하지 않을 일", "애매할 때", "완료 기준")  # a project 
 VAGUE = re.compile(r"적절(?:히|한|하게)|최대한|전문가(?:답게|처럼|다운)|고품질|퀄리티|알아서|\d+\s*년\s*차")
 MAX_BODY, MIN_EVALS = 150, 5
 # subagents that only look things up and report: they are told nothing of the role (its tokens buy nothing there)
+ABOVE_SONNET = re.compile(r"opus|fable|mythos", re.I)  # session models whose pieces of work pay to run on sonnet
 QUIET = {"Explore", "Plan", "claude-code-guide", "statusline-setup", "web-fetch", "role-sim", "role-grader"}
 EDIT_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
 
@@ -226,10 +227,12 @@ def label(area: str) -> str:
     return SPECIAL.get(area, area)
 
 
-def describe(key: str, roles: dict[str, dict], git: bool = True, sub: bool = False, launcher: str = "") -> str:
+def describe(key: str, roles: dict[str, dict], git: bool = True, sub: bool = False, launcher: str = "",
+             model: str = "") -> str:
     """The rules of one role, as the session is told them. git: the project is a git repository. sub: as a
     subagent of that session is told them: the same limits, none of the window's dealings with other windows.
-    launcher: the command that opens role windows, when the approver can run it (inside herdr)."""
+    launcher: the command that opens role windows, when the approver can run it (inside herdr). model: the
+    model the session started on, when the hook was told."""
     me = roles[key]
     lines = ["## 경계 (훅이 강제한다)"]
     if me["writes"] is None:
@@ -278,7 +281,13 @@ def describe(key: str, roles: dict[str, dict], git: bool = True, sub: bool = Fal
                      "읽을 곳이 넓고 결론만 필요하면 Explore에 맡긴다. 서로 다른 파일을 고치는 독립 조각이 2개 이상이면 "
                      "general-purpose에 나눠 한 메시지에서 동시에 부른다(차례로 부르면 직접 하는 것보다 느리다). 서브에이전트가 "
                      "돌려준 권한 요청 id는 위와 같이 보낸다."
-                     + (" 커밋은 결과를 받아 이 창이 한다." if git and me["writes"] != [] else ""))
+                     + (" 커밋은 결과를 받아 이 창이 한다." if git and me["writes"] != [] else "")
+                     # a piece has a narrow goal and a stated end: sonnet does it cheaper and faster. Not below the
+                     # window's own model, and never the verifier: a weaker judge misses what the maker missed.
+                     # shortcut: the model at session start; after /model the line is stale until the next start
+                     + (" 이 창은 sonnet보다 높은 모델로 돌고 있다. general-purpose에 맡기는 조각은 Agent의 `model`을 "
+                        "`sonnet`으로 지정해 부른다. 검증(`my-agent:verifier`)에는 지정하지 않는다."
+                        if ABOVE_SONNET.search(model) else ""))
         if me["writes"] != []:
             lines.append("- 검증: 바꾼 파일이 3개 이상이거나 완료 기준에 명령으로 확인되지 않는 항목이 있으면, 완료 보고 전에 "
                          "`my-agent:verifier`에 명세 경로와 바꾼 파일 목록만 주고 맡긴다. 그 판정을 완료 보고의 확인한 것, "
@@ -384,11 +393,12 @@ def launch_files(project: Path) -> list[Path]:
     return sorted(f.resolve() for f in found)
 
 
-def context(key: str, roles: dict, project: Path) -> str:
+def context(key: str, roles: dict, project: Path, model: str = "") -> str:
     """What a role's session is told when it starts: its body, then the boundaries its rules set."""
     # inside herdr the approver opens the role windows itself, as panes beside its own (panes.py)
     launcher = f'python3 "{(PLUGIN / "scripts" / "panes.py").as_posix()}"' if os.environ.get("HC_TERMINAL_ID") else ""
-    return roles[key]["body"].rstrip() + "\n\n" + describe(key, roles, (project / ".git").exists(), launcher=launcher)
+    return roles[key]["body"].rstrip() + "\n\n" + describe(key, roles, (project / ".git").exists(), launcher=launcher,
+                                                            model=model)
 
 
 def sub_context(key: str, roles: dict, project: Path, agent: str) -> str:
