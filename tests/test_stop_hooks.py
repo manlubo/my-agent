@@ -60,6 +60,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run("role-context.py", agent_type="my-agent:nobody").stdout == ""
     print("ok  role-context injects the Creator role, nothing for other sessions")
 
+    # role-context on the first prompt: a role session with no name gets its role's name, the address others use
+    def named(**data) -> str:
+        return run("role-context.py", hook_event_name="UserPromptSubmit", **data).stdout
+
+    assert json.loads(named(agent_type=CREATOR))["hookSpecificOutput"]["sessionTitle"] == "creator"
+    assert named(agent_type=CREATOR, session_title="creator") == "", "once"
+    assert named(agent_type=CREATOR, session_title="기획 창") == "", "a name the user gave stays"
+    assert named(agent_type=None) == "" and named(agent_type="my-agent:nobody") == "", "only role sessions"
+    print("ok  role-context names an unnamed role session on its first prompt")
+
     # wiki-reminder: asks once when a step finished without a wiki record
     spec = tool("Write", file_path="C:/p/doc/planning/2026-12-18-x.md", content="x")
     report = relayed("완료 보고: 커밋 abc1234")
