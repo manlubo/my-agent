@@ -192,6 +192,10 @@ assert "완료 보고:" not in worker and "권한 요청 <id>" not in worker and
 assert sub_start("Explore") == "" and sub_start("my-agent:role-sim") == "", "those that only look things up are told nothing"
 assert sub_start("general-purpose", of="plain-" + uuid.uuid4().hex) == "", "a plain session's subagent is told nothing"
 assert sub_start("my-agent:verifier") == "## Dev 역할의 완료 기준\n- `npm test`가 통과한다.", "the verifier gets only what to judge by"
+assert sub_start("claude-obsidian:verifier").startswith("# 역할"), "another plugin's verifier is a worker like any other"
+boss_sub = sub_start("general-purpose", of=creator_session)
+assert boss_sub.startswith("## 경계") and "프롬프트로 받은 일만 한다" in boss_sub and "## 시작할 때" not in boss_sub, \
+    "the Creator's subagents get its limits, not its instructions for talking with the user"
 shutil.rmtree(proj / ".git")
 assert "커밋" not in sub_start("general-purpose") and "push" not in sub_start("general-purpose"), "no git: no git advice"
 assert hook("role-context.py", hook_event_name="SessionStart", agent_type="Explore").stdout == ""

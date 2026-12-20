@@ -12,7 +12,10 @@ testers, under doc/roles.
   files the other rules watch (GitHub, databases), so they are held by name.
 - A role window does not start another Claude session and does not ask the user (AskUserQuestion): only the
   approver's window has the user. Role windows are opened by the user, or inside herdr by the approver with
-  panes.py, which starts nothing but the project's roles.
+  panes.py, which starts nothing but the project's roles. The other roles do not run herdr's commands at all:
+  text sent into the approver's pane is recorded as typed by the user.
+- In auto mode a call the user approved (permissions.md says 승인) is let through once: no dialog comes back
+  there for permission-relay to answer.
 A session's subagents follow the session's role. Any error while checking a tool call blocks it. Works the same
 in a project without git: the git rules simply never apply.
 
@@ -32,6 +35,7 @@ import sys
 from pathlib import Path
 
 import transcript
+from approvals import request_id, set_row, state_of
 from roles import (CONFIG, PERMISSIONS, PROJECT_ROLES, approver, area_root, check, edit_target, in_area, label,
                    launch_files, load, mcp_allowed, plain_path, project_root, remember_session, session_role,
                    sync_agents)
@@ -44,7 +48,10 @@ VAULT_SCRIPTS = re.compile(r"setup-[\w-]+\.sh|allocate-address\.sh|wiki-lock\.sh
 CLAUDE_MANAGE = {"plugin", "plugins", "mcp", "config", "doctor", "update", "install", "auth", "agents", "--version",
                  "-v", "--help", "-h"}
 
-HERDR = {"hc", "herdr-core", "herdr-app"}  # they start programs in other terminals
+HERDR = {"hc", "herdr-core", "herdr-app"}  # they start programs in other terminals, and type into them
+HERDR_STARTS = {"run", "send", "do"}
+# the program, not a folder named after it (~/.claude) or a longer name (claude-code)
+CLAUDE_WORD = re.compile(r"(?<![\w./\\-])claude(?:\.cmd|\.exe)?(?![\w./\\-])", re.I)
 LEDGER = Path("doc") / "planning" / "ledger.md"
 HEX = re.compile(r"\b[0-9a-f]{7,40}\b")
 BASELINE = re.compile(r"기준 커밋:\s*([0-9a-f]{7,40})")
@@ -192,12 +199,28 @@ def shell_calls(data: dict, project: Path) -> tuple:
 def starts_claude(data: dict, project: Path) -> bool:
     """Does this shell call start a Claude session itself, or through herdr (hc run claude, hc send t "claude ...")?"""
     return any(c.prog == "claude" and (not c.args or c.args[0].lower() not in CLAUDE_MANAGE)
-               or c.prog in HERDR and any("claude" in a.lower() for a in c.args) for c in shell_calls(data, project))
+               or c.prog in HERDR and HERDR_STARTS & set(c.args) and any(CLAUDE_WORD.search(a) for a in c.args)
+               for c in shell_calls(data, project))
 
 
 def opens_panes(data: dict, project: Path) -> bool:
     """Does this shell call run panes.py, which opens role windows?"""
     return any(a.replace("\\", "/").lower().endswith("scripts/panes.py") for c in shell_calls(data, project) for a in c.args)
+
+
+def use_approval(data: dict, project: Path, key: str) -> None:
+    """Auto mode: let this call through if the user approved exactly it, once, as permission-relay does where a
+    dialog is due."""
+    # shortcut: a call that still prompts after this allow (a critical-path rm, an ask rule) uses the approval up
+    # without running; the user runs those by hand
+    path = project / PERMISSIONS
+    rid = request_id(key, str(data.get("tool_name") or ""), data.get("tool_input") or {}, str(data.get("cwd") or ""))
+    rows = path.read_text("utf-8", errors="replace").splitlines() if path.is_file() else []
+    if state_of(rows, rid) == "승인":
+        set_row(path, rows, rid, "사용됨")
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+                                                 "permissionDecisionReason": f"권한 요청 {rid}: 사용자 승인"}},
+                         ensure_ascii=False))
 
 
 def user_turn(data: dict, tasks: bool = False) -> bool:
@@ -286,8 +309,9 @@ def guard(data: dict) -> int:
                      if key != boss else
                      "Claude 세션을 직접 띄울 수 없습니다(새 세션은 역할 규칙 밖에서 돕니다). 역할 창은 경계 안내의 "
                      "`역할 창:` 줄에 적힌 방법으로 띄우세요.")
-    if me and key != boss and opens_panes(data, project):
-        return block(f"역할 창은 {opener}가 띄웁니다. 다른 창이 필요하면 {opener}에게 요청하세요.")
+    if me and key != boss and (opens_panes(data, project) or any(c.prog in HERDR for c in shell_calls(data, project))):
+        return block(f"역할 창은 herdr 명령(hc, herdr-app)과 창 띄우기를 쓰지 않습니다. 창은 {opener}가 띄웁니다. "
+                     f"다른 창이 필요하면 {opener}에게 요청하세요.")
     ps = data.get("tool_name") == "PowerShell"
     raw = str((data.get("tool_input") or {}).get("command", "")) if data.get("tool_name") in SHELL_TOOLS else ""
     cwd = Path(data.get("cwd") or project).resolve()
@@ -330,6 +354,8 @@ def guard(data: dict) -> int:
     if me and me["writes"] is not None and not plan_file and writes_outside(data, project, me["writes"]):
         where = f"{', '.join(map(label, me['writes']))}에만 쓸 수 있습니다" if me["writes"] else "파일을 쓰지 않는 역할입니다"
         return block(f"{me['title']}는 {where}. 그 밖의 파일 수정과 다른 역할 파일이 섞인 커밋은 담당 역할에게 맡기세요.")
+    if me and boss and key != boss and data.get("permission_mode") == "auto":
+        use_approval(data, project, key)
     return 0
 
 

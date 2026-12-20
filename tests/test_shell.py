@@ -61,8 +61,6 @@ allowed = [
     "ls 2>/dev/null && cat README.md 2>&1",
     "sed -n 1p README.md",
     "claude plugin list",
-    "hc ls --table",
-    "hc read t3",
     "claude --version",
     "python3 -c \"import sys; sys.stdout.write('hi')\"",
     "python3 -c \"print(open('app.json').read())\"",
@@ -98,6 +96,8 @@ blocked = [
     'claude -p "x"',
     "claude --agent my-agent:creator",
     "hc run --bg claude",
+    "hc ls --table",
+    "herdr-app status",
     'hc send t3 "claude --agent web -n web"',
     'python3 "C:/plugins/my-agent/scripts/panes.py" web',
     "cd $(mktemp -d) && rm -rf ../x",
@@ -158,6 +158,10 @@ print(f"ok  PowerShell: {len(ps_allowed)} pass, {len(ps_blocked)} blocked; Monit
 assert run(CREATOR, "Bash", 'python3 "C:/plugins/my-agent/scripts/panes.py" web') == 0
 assert run(CREATOR, "Bash", "hc run --bg claude") == 2 and run(CREATOR, "Bash", "claude --agent web") == 2
 assert run(None, "Bash", "hc run --bg claude") == 0, "no role: no limit"
+assert run(CREATOR, "Bash", """herdr-app do pane.split --direction right --argv '["claude"]'""") == 2
+for cmd in ("hc ls --table", "hc read t3", "hc run --cwd C:/Users/me/.claude/x -- ls", "hc send t3 'cat ~/.claude/a.md'"):
+    assert run(CREATOR, "Bash", cmd) == 0, f"looking at panes, or a folder named .claude, starts no Claude: {cmd}"
+assert run(DEV, "PowerShell", "hc send t1 'push 해'") == 2, "text typed into the Creator's pane would count as the user's"
 
 # a commit carries what is staged, whoever staged it
 (proj / "README.md").write_text("changed", "utf-8")

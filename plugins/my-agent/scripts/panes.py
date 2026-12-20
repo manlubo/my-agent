@@ -3,6 +3,7 @@
 Run by the Creator inside herdr (the Herdr app with herdr-core, `hc`): each role gets `claude --agent <role> -n <role>`
 in a pane of the caller's tab. With no role named, every project role. A pane already running its role is left alone;
 a pane whose shell sits idle is used before a new one is split off. Outside herdr it prints the commands for the user.
+A role window the user started by hand counts as running too: its command line names the role.
 
 A new pane is cut from the largest role pane of the tab (the first from the caller's), across its longer side, so
 the windows tile into a grid rather than a row of slivers: `herdr-app do pane.split`. Without the app's window, herdr
@@ -13,6 +14,7 @@ Self-check: python -I tests/test_panes.py from the repo root.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +34,12 @@ def idle(t: dict) -> bool:
     return (t.get("foreground") or {}).get("pid") == t.get("pid")
 
 
+def runs(t: dict, role: str) -> bool:
+    """Does the pane's program run as this role (claude --agent web), whoever started it?"""
+    line = " ".join((t.get("foreground") or {}).get("argv") or [])
+    return re.search(rf"--agent[ =]+[\"']?{re.escape(role)}(?![\w:.-])", line) is not None
+
+
 def plan(me: dict, terminals: list[dict], wanted: list[str]) -> list[tuple[str, str, str | None]]:
     """(role, what, pane address) for each wanted role. what: "running" (its pane is busy), "reuse" (an idle pane:
     the role's own from before, else one of the caller's tab that no role has taken), "new" (split one off)."""
@@ -42,7 +50,7 @@ def plan(me: dict, terminals: list[dict], wanted: list[str]) -> list[tuple[str, 
             and not t.get("parent")]
     out = []
     for role in wanted:
-        own = next((t for t in others if t["labels"].get(ROLE) == role), None)
+        own = next((t for t in others if runs(t, role)), None) or next((t for t in others if t["labels"].get(ROLE) == role), None)
         if own:
             out.append((role, "reuse" if idle(own) else "running", own["address"]))
         elif free:

@@ -30,6 +30,9 @@ assert plan(me, [me, term("t2", tab="tab2"), term("t3", parent="t1"), term("t4",
     [("web", "new", None)], "another tab's pane, an agent's helper and a finished terminal are not taken"
 assert plan(me, [me, term("t2", tab="tab2", role="web", busy=True)], ["web"]) == [("web", "running", "t2")], \
     "a role moved to another tab still counts as running"
+by_hand = term("t2", busy=True, foreground={"pid": 99, "argv": ["cmd.exe", "/c", "C:\\x\\claude.cmd --agent web -n web"]})
+assert plan(me, [me, by_hand, term("t3")], ["web", "web-admin"]) == [("web", "running", "t2"), ("web-admin", "reuse", "t3")], \
+    "a role window the user started by hand is running too; a longer name is another role"
 print("ok  plan: running roles left alone, idle panes of the tab reused, the rest split off")
 
 # where the next pane is cut: the caller's first, then the largest role pane, across its longer side. Sizes after

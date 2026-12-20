@@ -267,7 +267,9 @@ def describe(key: str, roles: dict[str, dict], git: bool = True, sub: bool = Fal
                      + "확인한 것, 확인 못 한 것`을 보낸다. 질문은 이 머리말 없이 보낸다.")
         lines.append(f"- 권한: 이 창은 사용자에게 승인을 묻지 않는다. 승인이 필요한 호출은 훅이 거절하며 요청 id를 준다. "
                      f"{roles[boss]['title']}에게 SendMessage로 `권한 요청 <id>: <한 줄 요약>`을 보내고, 승인 답이 오면 같은 호출을 그대로 "
-                     "다시 한다. 승인은 그 호출 한 번에만 쓰인다.")
+                     "다시 한다. 승인은 그 호출 한 번에만 쓰인다. auto 모드가 id 없이 막은 호출도 훅이 같은 파일에 적어 둔다. "
+                     f"다시 시도하거나 다른 명령으로 돌려서 하지 말고, {roles[boss]['title']}에게 `권한 요청: <막힌 호출 그대로>`를 "
+                     "보낸 뒤 승인 답이 오면 같은 호출을 그대로 다시 한다.")
         # shortcut: role-to-role messages are not checked (a hook cannot tell who the recipient is); they approve nothing
         lines.append(f"- 다른 역할 창: 질문은 SendMessage로 직접 해도 된다. 일을 넘기거나 승인을 구하는 것은 {roles[boss]['title']}를 거친다.")
         # numbers, not "when useful": a subagent costs a fresh context, so it pays only for wide reading or parallel work
@@ -282,8 +284,9 @@ def describe(key: str, roles: dict[str, dict], git: bool = True, sub: bool = Fal
                          "`my-agent:verifier`에 명세 경로와 바꾼 파일 목록만 주고 맡긴다. 그 판정을 완료 보고의 확인한 것, "
                          "확인 못 한 것에 옮긴다. 그 밖에는 완료 전 확인 명령을 직접 돌린다.")
     if sub:
-        lines.append(f"- 서브에이전트: 너는 {me['title']} 창이 부른 서브에이전트다. 위 지시 가운데 프롬프트로 받은 조각에 해당하는 것만 "
-                     "따르고, 나머지 절차는 부른 창이 한다.")
+        lines.append(f"- 서브에이전트: 너는 {me['title']} 창이 부른 서브에이전트다. "
+                     + ("프롬프트로 받은 일만 한다." if key == boss else
+                        "위 지시 가운데 프롬프트로 받은 조각에 해당하는 것만 따르고, 나머지 절차는 부른 창이 한다."))
         lines.append(("- 커밋과 push를 하지 않는다. " if git else "- ") + "사용자나 다른 창에 묻지 않는다(SendMessage 포함). 지시가 다른 "
                      "창에 넘기라고 하는 경우와 승인이 필요해 막힌 호출은, 다시 시도하지 말고 결과에 적어 부른 창에 돌려준다.")
         lines.append("- 결과: 한 일, 바꾼 파일, 확인한 것, 확인 못 한 것, 가정한 것.")
@@ -394,10 +397,12 @@ def sub_context(key: str, roles: dict, project: Path, agent: str) -> str:
     kind, me = agent.split(":")[-1], roles[key]
     if kind in QUIET:
         return ""
-    if kind == "verifier":
+    if agent == PREFIX + "verifier":  # this plugin's: another plugin's verifier is a worker like any other
         found = re.search(r"^##[ \t]*완료 기준[ \t]*\n(.*?)(?=^## |\Z)", me["body"], re.M | re.S)
         return f"## {me['title']} 역할의 완료 기준\n{found.group(1).strip()}" if found and found.group(1).strip() else ""
-    return me["body"].rstrip() + "\n\n" + describe(key, roles, (project / ".git").exists(), sub=True)
+    limits = describe(key, roles, (project / ".git").exists(), sub=True)
+    # the approver's body is about talking with the user and handing work out: nothing in it is a subagent's to do
+    return limits if key == approver(roles) else me["body"].rstrip() + "\n\n" + limits
 
 
 def agent_text(name: str, rules: dict) -> str:

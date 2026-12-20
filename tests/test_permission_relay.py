@@ -119,6 +119,35 @@ assert "id를 준다" in json.loads(hook("role-context.py", hook_event_name="Ses
 print("ok  Creator and plain sessions keep the dialog; role subagents relay; role context explains it")
 
 
+# auto mode shows no dialog: what its classifier refuses is logged, and the same call runs once after 승인
+def refused(agent: str | None = "dev") -> str:
+    return hook("permission-relay.py", hook_event_name="PermissionDenied", agent_type=agent, tool_name="Bash",
+                tool_input={"command": "npm publish", "description": "release"}, permission_mode="auto",
+                reason="[Irreversible | Destruction]").stdout
+
+
+def retry(mode: str = "auto", agent: str = "dev") -> str:
+    out = hook("role-guard.py", hook_event_name="PreToolUse", agent_type=agent, tool_name="Bash",
+               tool_input={"command": "npm publish", "description": "release it"}, permission_mode=mode)
+    assert out.returncode == 0, out.stderr
+    return out.stdout
+
+
+publish = lambda: [r for r in perms.read_text("utf-8").splitlines() if "npm publish" in r]
+assert refused() == "" and refused() == "" and len(publish()) == 1, "one row per refused call, nothing printed"
+assert "| Dev |" in publish()[0] and "auto 모드 거절: [Irreversible \\| Destruction]" in publish()[0] and publish()[0].endswith("| 대기 |")
+assert refused(CREATOR) == "" and refused(None) == "" and len(publish()) == 1, "the user's own windows log nothing"
+assert retry() == "", "not approved yet: the classifier decides again"
+set_state(publish()[0].split("|")[1].strip(), "승인")
+assert retry("default") == "" and publish()[0].endswith("| 승인 |"), "where a dialog is due, permission-relay answers it"
+assert json.loads(retry())["hookSpecificOutput"]["permissionDecision"] == "allow" and publish()[0].endswith("| 사용됨 |")
+assert retry() == "", "one approval, one run"
+assert refused() == "" and publish()[0].endswith("| 대기 |") and len(publish()) == 1, "refused again: the same row waits again"
+assert "auto 모드가 id 없이 막은 호출" in json.loads(hook("role-context.py", hook_event_name="SessionStart", agent_type="dev").stdout
+                                              )["hookSpecificOutput"]["additionalContext"]
+print("ok  auto mode: a refused call is logged once, runs once after 승인, and the role is told to send it to the Creator")
+
+
 # only the user's turn may change a request's state
 def transcript(*entries) -> str:
     path = ROOT / f"t-{uuid.uuid4().hex}.jsonl"
