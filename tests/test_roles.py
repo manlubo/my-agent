@@ -171,6 +171,7 @@ text = ctx["hookSpecificOutput"]["additionalContext"]
 assert text.startswith("# 역할") and "쓸 수 있는 곳: src, tests, 임시 폴더" in text and "이 역할만 쓰는 곳: src" in text
 assert "doc/planning(Creator)" in text and "doc/roles(Creator)" in text
 assert "- 일 받기: Creator가 SendMessage로 일을 준다" in text and "받는 이 이름은 `creator`이다" in text
+assert "애매할 때 기본값" in text and "가정한 것`을 보낸다" in text, "a role goes on with the spec's defaults and reports them"
 assert "git" not in text and "커밋" not in text and "push" not in text and "바꾼 파일" in text, "no git: no git advice"
 subprocess.run(["git", "init", "-q", str(proj)], check=True)
 text = json.loads(hook("role-context.py", hook_event_name="SessionStart", agent_type="dev").stdout)[

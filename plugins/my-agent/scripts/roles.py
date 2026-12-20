@@ -279,10 +279,13 @@ def describe(key: str, roles: dict[str, dict], git: bool = True, sub: bool = Fal
                      else f"- push: 불가. {', '.join(pushers) or '아무도'}가 한다.")
     if boss and boss != key and not sub:
         lines.append(f"- 일 받기: {roles[boss]['title']}가 SendMessage로 일을 준다. 사용자에게 직접 묻지 않고, 확인·결정이 필요하면 "
-                     f"{roles[boss]['title']}에게 보낸다. 받는 이 이름은 `{boss.split(':')[-1]}`이다.")
+                     f"{roles[boss]['title']}에게 보낸다. 받는 이 이름은 `{boss.split(':')[-1]}`이다. 명세의 `애매할 때 기본값`에 "
+                     "있는 것은 묻지 않고 그대로 따른다. 명세에 없는 것도 되돌릴 수 있으면 하나를 골라 진행하고 완료 보고의 가정한 "
+                     "것에 적는다. 범위가 바뀌거나 되돌리기 어려운 것만 묻는다.")
         lines.append(f"- 완료 보고: 일이 끝나면 {roles[boss]['title']}에게 SendMessage로 `완료 보고: <한 일>, "
                      + ("" if me["writes"] == [] else "커밋 <해시>, " if git else "바꾼 파일, ")
-                     + "확인한 것, 확인 못 한 것`을 보낸다. 질문은 이 머리말 없이 보낸다.")
+                     + "확인한 것, 확인 못 한 것, 가정한 것`을 보낸다. 확인한 것에는 명세의 완료 확인 방법을 돌린 결과를 "
+                     "넣는다. 질문은 이 머리말 없이 보낸다.")
         lines.append(f"- 권한: 이 창은 사용자에게 승인을 묻지 않는다. 승인이 필요한 호출은 훅이 거절하며 요청 id를 준다. "
                      f"{roles[boss]['title']}에게 SendMessage로 `권한 요청 <id>: <한 줄 요약>`을 보내고, 승인 답이 오면 같은 호출을 그대로 "
                      "다시 한다. 승인은 그 호출 한 번에만 쓰인다. auto 모드가 id 없이 막은 호출도 훅이 같은 파일에 적어 둔다. "
