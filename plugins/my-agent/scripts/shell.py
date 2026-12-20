@@ -7,6 +7,7 @@ held tightly needs a sandbox.
 Self-check: python -I tests/test_shell.py from the repo root.
 """
 import functools
+import itertools
 import os
 import re
 import subprocess
@@ -21,6 +22,11 @@ PS_SEP = re.compile(r"[;&|()\n`{}]")  # PowerShell: every script block runs code
 KEYWORDS = {"!", "if", "then", "elif", "else", "while", "until", "do"}  # sh words a command may follow
 REDIRECT_OP = re.compile(r"(?<![-=>@])@?>>?@?")  # in the blanked text, & and | inside >&, &>, >| show as @
 IN_OP = re.compile(r"<<<|<<-?|<@?")
+FOR = re.compile(r"\s*(?:(?:do|then|else)\s+)*for\s+(\w+)\s+in\s+(.*)", re.S)  # sh: for f in a b*
+# after these the variable holds something else
+REBINDS = re.compile(r"(?<![\w$])(?:read|mapfile|readarray|getopts|unset|let|printf)(?![\w-])")
+# find -exec with one of these only reads
+READS = "cat|grep|egrep|fgrep|rg|head|tail|wc|ls|file|stat|du|echo|basename|dirname|md5sum|sha256sum|diff|cmp"
 WORD = re.compile(r"[ \t]*([^\s<>]+)")
 HEREDOC = re.compile(r"<<(-?)[ \t]*((?:[^\s;|&()<>'\"\\]|\\.|'[^'\n]*'|\"[^\"\n]*\")+)")
 NULL_SINKS = {"/dev/null", "nul", "$null", "-"}
@@ -63,7 +69,7 @@ PS_OPTS = PS_PATHS | PS_VALUES
 # (a script, make, npm) is not seen
 LOOSE_WRITE = re.compile(
     r"(^|[\s;&|(`])(rm|rmdir|mv|cp|mkdir|touch|tee|truncate|del|remove-item|set-content|add-content|out-file"
-    r"|new-item|move-item|copy-item)(?=[ \t]+[^\s;&|)`])|\s-delete\b|-exec\b"
+    r"|new-item|move-item|copy-item)(?=[ \t]+[^\s;&|)`])|\s-delete\b|-(?:exec|ok)(?:dir)?[ \t]+(?!(?:" + READS + r")[ \t])"
     r"|write_text|write_bytes|(?<!stdout)(?<!stderr)\.write\(|os\.(remove|unlink|rename|replace|mkdir|makedirs|rmdir)"
     r"|shutil\.(?!which)|\.unlink\(|\.rm\("
     r"|open\([^)]*,\s*(?:mode\s*=\s*)?['\"](?:[wax]|r\+)|\.open\(\s*(?:mode\s*=\s*)?['\"](?:[wax]|r\+)"
@@ -299,6 +305,19 @@ def resolve(spelled: str, here: Path | None) -> Path | None:
         return None
 
 
+def var_ref(name: str) -> str:
+    return rf"\$(?:{name}(?!\w)|\{{{name}\}})"  # $f, ${f}; not $foo, ${f%.md}
+
+
+def expand(word: str, env: dict[str, str]) -> str:
+    """A dequoted word with the loop variables it names filled in: $f, ${f}, $(basename "$f")."""
+    for name, value in env.items():
+        leaf = re.split(r"[/\\]", value.rstrip("/\\"))[-1]
+        word = re.sub(rf"\$\(basename\s+{var_ref(name)}(?:\s+[\w.]+)?\)", lambda m: leaf, word)
+        word = re.sub(var_ref(name), lambda m: value, word)
+    return word
+
+
 def prog_name(word: str) -> str:
     return re.sub(r"\.(exe|cmd|bat|ps1)$", "", re.split(r"[\\/]", word)[-1].lower())
 
@@ -326,14 +345,30 @@ def segments(cmd: str, here: Path | None, ps: bool = False):
     """Yields a Call for each simple command, also inside sh -c "...". A cd moves `here` for the commands after it;
     inside (...) it stays inside."""
     code, blank, bodies, subs = scan(cmd, ps)
-    start, saved = 0, []
+    start, saved, loops = 0, [], {}  # loops: the values a sh `for` variable takes, while this can tell them
     for m in [*(PS_SEP if ps else SEP).finditer(blank), None]:
         end = m.start() if m else len(code)
         for at, sub in subs:  # out="$(git push 2>&1)" pushes; it runs before its command, in the same folder
             if start <= at < end:
                 yield from segments(sub, here, ps)
         if blank[start:end].strip():
-            here = yield from one_command(code[start:end], blank[start:end], here, ps, bodies)
+            part, bpart = code[start:end], blank[start:end]
+            loop = None if ps else FOR.fullmatch(bpart)
+            if loop:
+                words = [part[w.start():w.end()] for w in re.compile(r"\S+").finditer(bpart, loop.start(2))]
+                loops.pop(loop.group(1), None)
+                if words and not any("$" in w or "`" in w for w in words):
+                    loops[loop.group(1)] = [dequote(w, ps) for w in words]
+            for name in list(loops):  # f=x, read f: no longer the loop's value
+                if re.search(rf"(?<![\w${{]){name}\+?=", bpart) or REBINDS.search(bpart) and re.search(
+                        rf"(?<![\w${{]){name}(?!\w)", bpart):
+                    del loops[name]
+            used = [name for name in loops if re.search(var_ref(name), part)]
+            turns = list(itertools.product(*(loops[name] for name in used)))
+            # shortcut: over 50 turns the variables stay unread, so what they name is refused as unknown
+            for turn in turns if len(turns) <= 50 else [()]:
+                after = yield from one_command(part, bpart, here, ps, bodies, dict(zip(used, turn)))
+            here = after
         start, sep = (m.end(), m.group()) if m else (end, "")
         if sep == "(":
             saved.append(here)
@@ -341,9 +376,19 @@ def segments(cmd: str, here: Path | None, ps: bool = False):
             here = saved.pop()  # shortcut: PowerShell keeps a folder changed inside (...); rare in practice
 
 
-def one_command(part: str, bpart: str, here: Path | None, ps: bool, bodies: dict):
-    """The Calls of one simple command; returns the folder the next command runs in."""
-    redirects, raw, bare = [], part, bpart
+def one_command(part: str, bpart: str, here: Path | None, ps: bool, bodies: dict, env: dict | None = None):
+    """The Calls of one simple command; returns the folder the next command runs in. env: the value each loop
+    variable has in this turn of its loop."""
+    redirects, raw, bare, filled = [], part, bpart, False
+
+    def value(a: int, b: int) -> str:
+        nonlocal filled
+        word = dequote(part[a:b], ps)
+        if not env or "'" in part[a:b]:  # '$f' is the text $f
+            return word
+        full = expand(word, env)
+        filled = filled or full != word
+        return full
 
     def cut(a: int, b: int) -> None:
         nonlocal raw, bare
@@ -351,7 +396,7 @@ def one_command(part: str, bpart: str, here: Path | None, ps: bool, bodies: dict
 
     for r in reversed(list(REDIRECT_OP.finditer(bpart))):
         t = WORD.match(bpart, r.end())
-        target = dequote(part[t.start(1):t.end(1)], ps) if t else ""
+        target = value(t.start(1), t.end(1)) if t else ""
         cut(r.start(), t.end() if t else r.end())
         if part[r.end() - 1] == "&" and (not target or target.isdigit() or target == "-"):
             continue  # 2>&1, >&-: another stream, no file
@@ -364,7 +409,7 @@ def one_command(part: str, bpart: str, here: Path | None, ps: bool, bodies: dict
             markers.append(dequote(raw[t.start(1):t.end(1)], ps))
         cut(r.start(), t.end() if t else r.end())
     heredoc = "\n".join(b for marker in markers for b in bodies.get(marker, []))
-    args = [dequote(raw[w.start():w.end()], ps) for w in re.finditer(r"\S+", bare)]
+    args = [value(w.start(), w.end()) for w in re.finditer(r"\S+", bare)]  # words left in bare are uncut in part
     fed, run_in = False, here
     while args:
         first = prog_name(args[0])
@@ -394,6 +439,8 @@ def one_command(part: str, bpart: str, here: Path | None, ps: bool, bodies: dict
         yield Call(prog if prog in CD else ":", [], here, redirects, "", "", fed)
         redirects = []
     if prog in CD:
+        if filled:
+            return None  # a different folder each turn
         dest = next((a for a in args[1:] if a == "-" or not a.startswith("-")), None)
         if prog == "popd" or dest == "-" or prog == "pushd" and (dest is None or dest[:1] == "+"):
             return None  # back to a folder this does not track

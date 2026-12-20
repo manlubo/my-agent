@@ -263,6 +263,16 @@ def sync_quietly(project: Path) -> None:
         print(f"my-agent: .claude/agents 갱신 실패: {e}", file=sys.stderr)
 
 
+def unread(data: dict, project: Path) -> str:
+    """What to add to a refusal when the shell call may only look like a write there: the hook could not read it."""
+    effects = shell_effects(data, project)
+    if not effects or not (None in effects[0] or effects[2]):
+        return ""
+    return (" 이 명령이 어디에 쓰는지 훅이 읽지 못해 막았을 수 있습니다: 쓰는 경로에 변수나 $(...)가 있거나, 스크립트 코드·"
+            "find -exec처럼 읽지 못하는 쓰기가 있으면, 명령에 이름이 나온 폴더에 쓰는 것으로 봅니다. 쓰는 경로를 그대로 적고, "
+            "읽는 명령과 쓰는 명령을 따로 실행하세요. `for f in <경로>; do ... \"$f\"; done`의 `$f`는 읽습니다.")
+
+
 def block(message: str) -> int:
     print(message, file=sys.stderr)
     return 2
@@ -364,13 +374,14 @@ def guard(data: dict) -> int:
     if owned:
         area, owner = owned
         return block(f"{label(area)} 쓰기·수정·삭제는 {owner}만 할 수 있습니다. 읽기는 Read/Grep/Glob로 하고, "
-                     f"바꿀 내용은 {owner}에게 요청하세요.")
+                     f"바꿀 내용은 {owner}에게 요청하세요." + unread(data, project))
     target = edit_target(data, project)
     # plan mode saves its plan there. shortcut: a custom plansDirectory setting is not followed; add it to writes
     plan_file = target is not None and in_dir(target, CONFIG / "plans")
     if me and me["writes"] is not None and not plan_file and writes_outside(data, project, me["writes"]):
         where = f"{', '.join(map(label, me['writes']))}에만 쓸 수 있습니다" if me["writes"] else "파일을 쓰지 않는 역할입니다"
-        return block(f"{me['title']}는 {where}. 그 밖의 파일 수정과 다른 역할 파일이 섞인 커밋은 담당 역할에게 맡기세요.")
+        return block(f"{me['title']}는 {where}. 그 밖의 파일 수정과 다른 역할 파일이 섞인 커밋은 담당 역할에게 맡기세요."
+                     + unread(data, project))
     if me and boss and key != boss and data.get("permission_mode") == "auto":
         use_approval(data, project, key)
     return 0

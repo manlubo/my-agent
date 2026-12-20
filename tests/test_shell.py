@@ -46,6 +46,15 @@ git("commit", "-q", "-m", "base")
 
 allowed = [
     "echo x > src/a.py",
+    # a sh for loop over paths this can read: $f is each of them
+    'for f in src/*.py; do mv "$f" src/old/; done',
+    'for f in src/*.py; do cp "$f" "src/old/$(basename "$f" .py).txt"; done',
+    'cat README.md; for f in src/*.py; do cp "$f" "${f}.bak"; done',
+    'for a in src/x src/y; do for b in 1 2; do mkdir -p "$a/$b"; done; done',
+    'for f in doc/roles/*.md; do wc -l "$f" >> src/count.txt; done',
+    # find -exec with a program that only reads
+    'find doc -name "*.md" -exec grep -l x {} +',
+    'find doc/roles -name "*.md" -exec cat {} \\;',
     "cd src && echo x > a.py",
     'git log --format="%h -> %s"',
     "git log --format=%h->%s",
@@ -78,6 +87,20 @@ allowed = [
     "git clone . src/vendor",
 ]
 blocked = [
+    # loops: a value outside src, a variable that was set again, or one this cannot read
+    'for f in doc/roles/*.md; do rm "$f"; done',
+    'for f in src/a.py README.md; do rm "$f"; done',
+    'for f in src/*.py; do f=README.md; rm "$f"; done',
+    'for f in src/*.py; do read f; rm "$f"; done',
+    "for f in src/*.py; do rm '$f'; done",
+    'for f in $(ls); do rm "$f"; done',
+    'for f in src/*.py; do rm "${f%.py}.md"; done',
+    'for d in src doc; do cd "$d"; rm x; done',
+    'for f in ..; do rm -r "src/$(basename "$f")"; done',
+    'while read f; do rm "$f"; done < list.txt',
+    'find doc -name "*.md" -exec sed -i s/a/b/ {} +',
+    'find doc -name "*.md" -exec cat {} \\; -exec sh -c "x" \\;',
+    'find doc -name "*.md" -execdir truncate -s0 {} \\;',
     "echo x > README.md # src",
     "rm README.md src/a.py",
     "cd src && echo x > ../README.md",
