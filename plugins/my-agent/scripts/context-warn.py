@@ -6,7 +6,9 @@ this point. The user is told only on the turn that crosses each threshold, so it
 
 A role window inside herdr clears itself instead: past the first threshold, on a turn that sent its completion
 report and left no subagent running, /clear is typed into its own terminal once the turn is over. Its name stays
-and the SessionStart hook gives it its rules again. The window the user talks to is never cleared.
+and the SessionStart hook gives it its rules again. The window the user talks to is never cleared: the approver
+(the Creator) is told when clearing is safe instead, on a turn that put its decisions in the wiki. Its work in
+progress is in the ledger and the wiki, and it reads both when it starts.
 Self-check: python -I tests/test_stop_hooks.py from the my-agent repo root.
 """
 import json
@@ -52,16 +54,15 @@ def reported(entries: list[dict]) -> bool:
                for e in turn for name, inp, uid in transcript.tool_uses(e))
 
 
-def own_terminal(data: dict) -> str:
-    """This window's herdr terminal when it is a role window there, else ''. The window the user talks to (the
-    approver, or a session with no role) keeps its conversation."""
-    terminal = os.environ.get("HC_TERMINAL_ID") or ""
-    if not terminal or not shutil.which("hc"):
-        return ""
+def window(data: dict) -> tuple[str, str]:
+    """(kind, herdr terminal). kind: "role" for a role window, "approver" for the window the user talks to as the
+    approver, "" for a session with no role. The terminal is '' outside herdr."""
     from roles import approver, load, project_root  # runs git: only once the size is worth it
     roles = load(project_root(data))
     key = str(data.get("agent_type") or "")
-    return terminal if key in roles and key != approver(roles) else ""
+    kind = "" if key not in roles else "approver" if key == approver(roles) else "role"
+    terminal = os.environ.get("HC_TERMINAL_ID") or ""
+    return kind, terminal if terminal and shutil.which("hc") else ""
 
 
 def clear_later(terminal: str, path: str, start: int) -> None:
@@ -111,17 +112,25 @@ def main(argv: list[str]) -> int:
     threshold, size = crossed(entries) or (None, 0)
     msg = ""
     if size >= THRESHOLDS[0]:
-        terminal = own_terminal(data)
-        if terminal and reported(entries) and not data.get("background_tasks"):  # a running subagent reports into this context
+        kind, terminal = window(data)
+        busy = bool(data.get("background_tasks"))  # a running subagent reports into this context
+        big = f"컨텍스트가 약 {size // 1000}k 토큰이에요. 턴마다 이만큼 다시 읽어서 비용이 커요. "
+        terminal = terminal if kind == "role" else ""
+        if terminal and reported(entries) and not busy:
             clear_later(terminal, data["transcript_path"], transcript.last_turn_start(entries))
             msg = (f"컨텍스트가 약 {size // 1000}k 토큰이라, 완료 보고를 보낸 이 창을 /clear 합니다. "
                    "역할과 이름은 그대로예요. 진행 상황은 doc/planning/ledger.md와 위키에 남아 있어요.")
+        elif kind == "approver" and not busy and transcript.wiki_recorded(
+                entries[transcript.last_turn_start(entries) + 1:]):
+            # said at every such turn, not once: each is a point where nothing lives only in the conversation
+            msg = big + ("방금 위키에 기록했으니 지금 /clear 해도 됩니다. 진행 중인 일은 doc/planning/ledger.md에, 결정은 "
+                         "위키에 있어서 새 대화가 거기서 이어집니다.")
         elif threshold and terminal:
-            msg = (f"컨텍스트가 약 {size // 1000}k 토큰이에요. 턴마다 이만큼 다시 읽어서 비용이 커요. "
-                   "완료 보고를 보낸 턴이 끝나면 이 창이 스스로 /clear 합니다.")
+            msg = big + "완료 보고를 보낸 턴이 끝나면 이 창이 스스로 /clear 합니다."
+        elif threshold and kind == "approver":
+            msg = big + "위키 기록이 끝나는 턴에 /clear 해도 되는 시점을 알려 드릴게요."
         elif threshold:
-            msg = (f"컨텍스트가 약 {size // 1000}k 토큰이에요. 턴마다 이만큼 다시 읽어서 비용이 커요. "
-                   "지금 작업이 끝나면 이 창을 닫고 새로 띄우세요. 진행 상황은 doc/planning/ledger.md와 위키에 남아 있어요.")
+            msg = big + "지금 작업이 끝나면 이 창을 닫고 새로 띄우세요. 진행 상황은 doc/planning/ledger.md와 위키에 남아 있어요."
     if msg:
         print(json.dumps({"systemMessage": msg}, ensure_ascii=False))
     return 0

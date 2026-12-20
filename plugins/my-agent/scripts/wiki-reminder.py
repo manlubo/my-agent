@@ -25,23 +25,16 @@ def needs_record(entries: list[dict]) -> bool:
     if start < 0:
         return False
     report = bool(REPORT.search(transcript.text_of(entries[start])))
-    planning = delegated = recorded = False
-    done = transcript.succeeded(entries[start + 1:])
+    planning = delegated = False
     for e in entries[start + 1:]:  # a report arriving mid-turn starts a turn of its own
         for name, inp, uid in transcript.tool_uses(e):
             path = str(inp.get("file_path", "")).replace("\\", "/").lower()
-            command = str(inp.get("command", ""))
             if name in ("Write", "Edit", "MultiEdit") and ("/doc/planning/" in path or path.startswith("doc/planning/")) \
                     and not path.endswith(("/permissions.md", "/ledger.md")):  # bookkeeping, not a spec
                 planning = True
             elif name == "SendMessage" and "doc/planning/" in str(inp.get("message", "")).replace("\\", "/"):
                 delegated = True
-            elif name == "Skill" and "save" in str(inp.get("skill", "")) and uid in done:
-                recorded = True
-            elif name in ("Bash", "PowerShell") and re.search(r"\b(workflow|transaction)\s+apply\b", command) \
-                    and uid in done:
-                recorded = True
-    return (report or (planning and not delegated)) and not recorded
+    return (report or (planning and not delegated)) and not transcript.wiki_recorded(entries[start + 1:])
 
 
 def main() -> int:

@@ -1,5 +1,6 @@
 """Helpers for Stop hooks that read the session transcript (JSON lines). From ~/.claude/roles/dev-report.py."""
 import json
+import re
 
 
 def load(path: str) -> list[dict]:
@@ -53,6 +54,15 @@ def succeeded(entries: list[dict]) -> set:
             and isinstance((e.get("message") or {}).get("content"), list)
             for b in e["message"]["content"] if isinstance(b, dict) and b.get("type") == "tool_result"
             and not b.get("is_error")}
+
+
+def wiki_recorded(entries: list[dict]) -> bool:
+    """Did an obsidian-wiki save skill, or a core `workflow apply` / `transaction apply`, run without an error?"""
+    done = succeeded(entries)
+    return any(uid in done and (name == "Skill" and "save" in str(inp.get("skill", ""))
+                                or name in ("Bash", "PowerShell")
+                                and re.search(r"\b(workflow|transaction)\s+apply\b", str(inp.get("command", ""))))
+               for e in entries for name, inp, uid in tool_uses(e))
 
 
 def answered(entries: list[dict], tool: str) -> bool:

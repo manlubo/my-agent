@@ -170,11 +170,26 @@ with tempfile.TemporaryDirectory() as tmp:
     ]
     assert all("이 창을 /clear" not in out for out in kept), kept
     assert all("스스로 /clear" in out for out in kept[:3]), "a role window is told it will clear itself"
-    assert all("새로 띄우세요" in out for out in kept[3:5]) and kept[5] == "", kept
+    assert "알려 드릴게요" in kept[3] and "새로 띄우세요" in kept[4] and kept[5] == "", kept
     assert "이 창을 /clear" in json.loads(stop(*big))["systemMessage"]
     again = (relayed("a"), said(125_000), relayed("b"), sent, said(130_000))  # crossed earlier, reports only now
     assert "이 창을 /clear" in json.loads(stop(*again))["systemMessage"]
     assert stop(*again, stop_hook_active=True) == "", "decided once per turn"
+
+    # the Creator's window is never cleared for it: it is told when clearing loses nothing
+    save = tool("Skill", skill="obsidian-wiki:save")
+
+    def creator(*turn, **data) -> str:
+        return run("context-warn.py", agent_type=CREATOR, **data,
+                   transcript_path=transcript(user("a"), said(125_000), user("정리해 줘"), *turn, said(130_000))).stdout
+
+    assert "지금 /clear 해도 됩니다" in json.loads(creator(ok(save)))["systemMessage"]
+    assert creator(ok(save, error=True)) == "" and creator(tool("Read", file_path="a.md")) == "", "only after a record"
+    assert creator(ok(save), background_tasks=[{"id": "a1", "type": "subagent", "status": "running"}]) == ""
+    assert run("context-warn.py", transcript_path=transcript(user("a"), said(125_000), user("b"), ok(save),
+                                                               said(130_000))).stdout == "", "a session with no role"
+    assert "지금 /clear" not in run("context-warn.py", agent_type=CREATOR, transcript_path=transcript(
+        user("a"), said(50_000), user("b"), ok(save), said(60_000))).stdout, "small context"
 
     def sends() -> list:
         lines = [json.loads(x) for x in log.read_text("utf-8").splitlines()] if log.exists() else []
@@ -185,4 +200,5 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(0.5)
     time.sleep(1)  # a clear nobody asked for would show up here
     assert sends() == [[None, "send", "t9", "/clear", "--json"]] * 2, sends()
-    print("ok  context-warn clears a role window in herdr after its report: not with a subagent running, not the Creator")
+    print("ok  context-warn clears a role window in herdr after its report: not with a subagent running, not the Creator; "
+          "the Creator is told when clearing is safe")
