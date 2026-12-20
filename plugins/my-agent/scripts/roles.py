@@ -168,6 +168,21 @@ def remember_session(session: str, key: str) -> None:
             pass
 
 
+def session_model(project: Path, key: str, model: str) -> str:
+    """The model a role's window runs on. SessionStart is told it at startup but not after /clear, so the last one
+    seen for this role in this project is kept."""
+    # shortcut: one note per role and project; two windows of one role on different models share the last started
+    note = SESSIONS / re.sub(r"[^\w-]", "_", f"model-{project_key(project)}-{key}")[-200:]
+    try:
+        if not model:
+            return note.read_text("utf-8").strip()
+        SESSIONS.mkdir(parents=True, exist_ok=True)
+        note.write_text(model, "utf-8")
+    except OSError:
+        pass
+    return model
+
+
 def session_role(data: dict, roles: dict) -> str | None:
     """The main thread's agent_type; a subagent (own agent_type, parent's session_id) inherits its session's role."""
     if data.get("agent_id"):

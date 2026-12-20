@@ -49,9 +49,8 @@ CLAUDE_MANAGE = {"plugin", "plugins", "mcp", "config", "doctor", "update", "inst
                  "-v", "--help", "-h"}
 
 HERDR = {"hc", "herdr-core", "herdr-app"}  # they start programs in other terminals, and type into them
-HERDR_STARTS = {"run", "send", "do"}
+HERDR_LOOKS = {"ls", "get", "read", "wait", "templates", "schema", "status", "commands", "shot"}  # these only report
 # the program, not a folder named after it (~/.claude) or a longer name (claude-code)
-CLAUDE_WORD = re.compile(r"(?<![\w./\\-])claude(?:\.cmd|\.exe)?(?![\w./\\-])", re.I)
 LEDGER = Path("doc") / "planning" / "ledger.md"
 HEX = re.compile(r"\b[0-9a-f]{7,40}\b")
 BASELINE = re.compile(r"기준 커밋:\s*([0-9a-f]{7,40})")
@@ -197,10 +196,20 @@ def shell_calls(data: dict, project: Path) -> tuple:
 
 
 def starts_claude(data: dict, project: Path) -> bool:
-    """Does this shell call start a Claude session itself, or through herdr (hc run claude, hc send t "claude ...")?"""
+    """Does this shell call start a Claude session itself? (Through herdr: see herdr_acts.)"""
     return any(c.prog == "claude" and (not c.args or c.args[0].lower() not in CLAUDE_MANAGE)
-               or c.prog in HERDR and HERDR_STARTS & set(c.args) and any(CLAUDE_WORD.search(a) for a in c.args)
                for c in shell_calls(data, project))
+
+
+def herdr_acts(data: dict, project: Path) -> bool:
+    """Does this shell call use herdr for more than looking? What herdr starts, types or writes (run, send, keys,
+    exec, file write, ...) happens outside these hooks, and text typed into a pane is recorded as the user's."""
+    for c in shell_calls(data, project):
+        if c.prog in HERDR:
+            sub = next((a.lower() for a in c.args if not a.startswith("-")), "")
+            if sub not in HERDR_LOOKS and (sub or not c.args):  # flags alone (--help, -V) only print
+                return True
+    return False
 
 
 def opens_panes(data: dict, project: Path) -> bool:
@@ -309,9 +318,17 @@ def guard(data: dict) -> int:
                      if key != boss else
                      "Claude 세션을 직접 띄울 수 없습니다(새 세션은 역할 규칙 밖에서 돕니다). 역할 창은 경계 안내의 "
                      "`역할 창:` 줄에 적힌 방법으로 띄우세요.")
-    if me and key != boss and (opens_panes(data, project) or any(c.prog in HERDR for c in shell_calls(data, project))):
+    # a subagent of the approver is no more the user than a role window is: neither touches herdr at all
+    if me and (key != boss or data.get("agent_id")) and (
+            opens_panes(data, project) or any(c.prog in HERDR for c in shell_calls(data, project))):
         return block(f"역할 창은 herdr 명령(hc, herdr-app)과 창 띄우기를 쓰지 않습니다. 창은 {opener}가 띄웁니다. "
-                     f"다른 창이 필요하면 {opener}에게 요청하세요.")
+                     f"다른 창이 필요하면 {opener}에게 요청하세요." if key != boss else
+                     "서브에이전트는 herdr 명령(hc, herdr-app)과 창 띄우기를 쓰지 않습니다. 필요한 것은 결과에 적어 부른 "
+                     "창에 돌려주세요.")
+    if me and herdr_acts(data, project):
+        return block("herdr로는 보기만 할 수 있습니다(hc ls·get·read·wait, herdr-app ls·status). herdr가 띄우거나 입력하거나 "
+                     "쓰는 것은 역할 규칙 밖에서 돌고, pane에 넣은 글자는 사용자 입력으로 기록됩니다. 역할 창은 경계 안내의 "
+                     "`역할 창:` 줄에 적힌 방법으로 띄우세요.")
     ps = data.get("tool_name") == "PowerShell"
     raw = str((data.get("tool_input") or {}).get("command", "")) if data.get("tool_name") in SHELL_TOOLS else ""
     cwd = Path(data.get("cwd") or project).resolve()

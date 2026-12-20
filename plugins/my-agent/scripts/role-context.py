@@ -11,7 +11,7 @@ The agent files have empty bodies so Claude Code keeps its default system prompt
 import json
 import sys
 
-from roles import context, load, project_root, session_role, sub_context
+from roles import context, load, project_root, session_model, session_role, sub_context
 
 
 def main() -> int:
@@ -36,8 +36,9 @@ def main() -> int:
         event, key = "SubagentStart", session_role(data, roles)  # the role of the session that called it
         text = sub_context(key, roles, project, agent) if key else ""
     else:
-        model = str(data.get("model") or "")  # SessionStart may carry it
-        event, text = "SessionStart", context(agent, roles, project, model) if agent in roles else ""
+        event, text = "SessionStart", ""
+        if agent in roles:  # the model comes at startup, not after /clear
+            text = context(agent, roles, project, session_model(project, agent, str(data.get("model") or "")))
     if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event, "additionalContext": text}},
                          ensure_ascii=False))

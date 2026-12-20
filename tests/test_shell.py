@@ -159,8 +159,12 @@ assert run(CREATOR, "Bash", 'python3 "C:/plugins/my-agent/scripts/panes.py" web'
 assert run(CREATOR, "Bash", "hc run --bg claude") == 2 and run(CREATOR, "Bash", "claude --agent web") == 2
 assert run(None, "Bash", "hc run --bg claude") == 0, "no role: no limit"
 assert run(CREATOR, "Bash", """herdr-app do pane.split --direction right --argv '["claude"]'""") == 2
-for cmd in ("hc ls --table", "hc read t3", "hc run --cwd C:/Users/me/.claude/x -- ls", "hc send t3 'cat ~/.claude/a.md'"):
-    assert run(CREATOR, "Bash", cmd) == 0, f"looking at panes, or a folder named .claude, starts no Claude: {cmd}"
+for cmd in ("hc ls --table", "hc read t3 --grep .claude", "hc --json get t3", "herdr-app status", "hc --help"):
+    assert run(CREATOR, "Bash", cmd) == 0, f"looking at panes is fine: {cmd}"
+# what herdr starts, types or writes is outside the hooks; text typed into a pane counts as the user's
+for cmd in ("hc run --cwd C:/x -- git push", "hc send t3 'push 해'", "hc keys t3 enter", "hc exec git push",
+            "hc file write README.md", "hc", "env -u HC_TERMINAL_ID hc send t1 승인"):
+    assert run(CREATOR, "Bash", cmd) == 2, f"the Creator only looks through herdr: {cmd}"
 assert run(DEV, "PowerShell", "hc send t1 'push 해'") == 2, "text typed into the Creator's pane would count as the user's"
 
 # a commit carries what is staged, whoever staged it

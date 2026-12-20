@@ -87,9 +87,15 @@ def clear(terminal: str, path: str, start: int, wait: float = 1.0) -> bool:
         return False  # another Stop hook kept the turn going for long: a later turn decides
     if transcript.last_turn_start(transcript.load(path)) != start:
         return False
-    # shortcut: a message that lands between this check and the send is cleared with the rest; its sender asks
-    # again. Close the gap when herdr can send only if the turn count is unchanged.
     hc("send", terminal, "/clear")
+    time.sleep(3 * wait)
+    # a message that landed between the check and the clear went with the old conversation, and its sender was told
+    # it arrived: give it to the new conversation
+    late = [transcript.text_of(e) for e in transcript.load(path)[start + 1:]
+            if e.get("isMeta") and "<cross-session-message" in transcript.text_of(e)]
+    if late:
+        hc("send", terminal, "/clear 직전에 도착해 함께 지워진 메시지입니다. 이미 처리했는지 커밋과 장부로 확인하고, 안 했으면 "
+           "처리하세요. 답은 메시지의 from 주소로 보냅니다: " + " / ".join(" ".join(m.split()) for m in late))
     return True
 
 

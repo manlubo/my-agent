@@ -128,6 +128,21 @@ with tempfile.TemporaryDirectory() as tmp:
     typed, states = [], ["working", "done"]
     panes.hc = lambda *a: typed.append(a) or {"status": {"state": states.pop(0) if len(states) > 1 else states[0]}}
     assert hookmod.clear("t9", transcript(*big), 2, wait=0) and typed[-1] == ("send", "t9", "/clear")
+    # a message that lands between the check and the clear is typed into the cleared window again
+    late_path, states[:] = transcript(*big), ["done"]
+
+    def racing(*a):
+        if a == ("send", "t9", "/clear"):
+            open(late_path, "a", encoding="utf-8").write("\n" + json.dumps(relayed("이어서 이것도\n해 주세요"), ensure_ascii=False))
+        typed.append(a)
+        return {"status": {"state": "done"}}
+
+    panes.hc = racing
+    assert hookmod.clear("t9", late_path, 2, wait=0)
+    assert typed[-2] == ("send", "t9", "/clear") and typed[-1][:2] == ("send", "t9"), typed[-2:]
+    assert "함께 지워진" in typed[-1][2] and "이어서 이것도 해 주세요" in typed[-1][2] and "\n" not in typed[-1][2]
+    panes.hc = lambda *a: typed.append(a) or {"status": {"state": states.pop(0) if len(states) > 1 else states[0]}}
+    states[:] = ["working", "done"]
     assert "HC_TERMINAL_ID" not in os.environ, "a send with a sender arrives as a message, not a command"
     typed.clear()
     assert not hookmod.clear("t9", transcript(*big, relayed("이어서 이것도")), 2, wait=0), "a new message keeps its context"

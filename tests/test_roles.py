@@ -413,7 +413,16 @@ assert pinned not in describe(CREATOR, load(proj), model="claude-opus-5-5")
 assert pinned not in describe("helper", load(proj), sub=True, model="claude-opus-5-5"), "a subagent calls none"
 started = lambda **d: json.loads(hook("role-context.py", hook_event_name="SessionStart", agent_type="helper", **d).stdout)[
     "hookSpecificOutput"]["additionalContext"]
-assert pinned in started(model="claude-opus-5-5") and pinned not in started() and pinned not in started(model="claude-haiku-5-5")
+assert pinned not in started(), "model unknown: no advice"
+assert pinned in started(model="claude-opus-5-5") and pinned in started(), "after /clear the hook is told no model"
+assert pinned not in started(model="claude-haiku-5-5") and pinned not in started()
+
+# a subagent of the Creator's session is not the user either: no herdr, no opening windows
+boss_session = "s-" + uuid.uuid4().hex
+hook("role-guard.py", hook_event_name="SessionStart", agent_type=CREATOR, session_id=boss_session)
+for cmd in ("hc ls --table", "hc send t1 'push 해'", 'python3 "C:/plugins/my-agent/scripts/panes.py" helper'):
+    assert hook("role-guard.py", agent_type="general-purpose", agent_id="a9", session_id=boss_session, tool_name="Bash",
+                tool_input={"command": cmd}).returncode == 2, cmd
 (proj / "doc/roles/helper.md").unlink()
 print("ok  the Creator sees every role; roles may ask each other; approvals are single-use; pieces run on sonnet "
       "only under a higher model")
