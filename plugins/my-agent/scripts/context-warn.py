@@ -1,12 +1,20 @@
-"""Stop hook for every session: warn the user (never block) when the context crosses a size threshold.
+"""Stop hook for every session: say so (never block) when the context crosses a size threshold.
 Ported from ~/.claude/roles/context-warn.py.
 
-Role windows stay open for long and re-read their whole context every turn, so a fresh window is cheaper past
-this point. Warns only on the turn that crosses each threshold, so it does not repeat every turn.
+Role windows stay open for long and re-read their whole context every turn, so a fresh context is cheaper past
+this point. The user is told only on the turn that crosses each threshold, so it does not repeat every turn.
+
+A role window inside herdr clears itself instead: past the first threshold, on a turn that sent its completion
+report and left no subagent running, /clear is typed into its own terminal once the turn is over. Its name stays
+and the SessionStart hook gives it its rules again. The window the user talks to is never cleared.
 Self-check: python -I tests/test_stop_hooks.py from the my-agent repo root.
 """
 import json
+import os
+import shutil
+import subprocess
 import sys
+import time
 
 import transcript
 
@@ -23,7 +31,7 @@ def context_size(entry: dict):
 
 
 def crossed(entries: list[dict]):
-    """(threshold, size) crossed this turn, or None."""
+    """(threshold or None, size) of the last turn: the threshold it crossed, and the context size it ended at."""
     start = transcript.last_turn_start(entries)
     if start < 0:
         return None
@@ -33,10 +41,61 @@ def crossed(entries: list[dict]):
         return None
     prev, cur = (before[-1] if before else 0), now[-1]
     hits = [t for t in THRESHOLDS if prev < t <= cur]
-    return (hits[-1], cur) if hits else None
+    return (hits[-1] if hits else None), cur
 
 
-def main() -> int:
+def reported(entries: list[dict]) -> bool:
+    """Did the last turn send a completion report that went out?"""
+    turn = entries[transcript.last_turn_start(entries) + 1:]
+    sent = transcript.succeeded(turn)
+    return any(name == "SendMessage" and uid in sent and str(inp.get("message") or "").lstrip().startswith("완료 보고")
+               for e in turn for name, inp, uid in transcript.tool_uses(e))
+
+
+def own_terminal(data: dict) -> str:
+    """This window's herdr terminal when it is a role window there, else ''. The window the user talks to (the
+    approver, or a session with no role) keeps its conversation."""
+    terminal = os.environ.get("HC_TERMINAL_ID") or ""
+    if not terminal or not shutil.which("hc"):
+        return ""
+    from roles import approver, load, project_root  # runs git: only once the size is worth it
+    roles = load(project_root(data))
+    key = str(data.get("agent_type") or "")
+    return terminal if key in roles and key != approver(roles) else ""
+
+
+def clear_later(terminal: str, path: str, start: int) -> None:
+    """Start the process that types /clear once this turn is over; it outlives the hook."""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen([sys.executable, __file__, "--clear", terminal, path, str(start)], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags,
+                     start_new_session=os.name != "nt")
+
+
+def clear(terminal: str, path: str, start: int, wait: float = 1.0) -> bool:
+    """Type /clear into the terminal once its turn is over. Not when another message started a turn meanwhile:
+    that turn decides again when it ends."""
+    os.environ.pop("HC_TERMINAL_ID", None)  # herdr wraps what a terminal sends to another as a message, not a command
+    from panes import hc
+    time.sleep(2 * wait)  # the hook that started this is still inside the turn
+    for _ in range(60):
+        if (hc("get", terminal).get("status") or {}).get("state") != "working":
+            break
+        time.sleep(wait)
+    else:
+        return False  # another Stop hook kept the turn going for long: a later turn decides
+    if transcript.last_turn_start(transcript.load(path)) != start:
+        return False
+    # shortcut: a message that lands between this check and the send is cleared with the rest; its sender asks
+    # again. Close the gap when herdr can send only if the turn count is unchanged.
+    hc("send", terminal, "/clear")
+    return True
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] == ["--clear"]:
+        clear(argv[1], argv[2], int(argv[3]))
+        return 0
     sys.stdin.reconfigure(encoding="utf-8")  # Windows defaults to the ANSI code page; hook JSON is UTF-8
     sys.stdout.reconfigure(encoding="utf-8")
     try:
@@ -46,15 +105,27 @@ def main() -> int:
     if data.get("stop_hook_active"):
         return 0  # another Stop hook kept the turn going: this turn was already checked
     try:
-        hit = crossed(transcript.load(data["transcript_path"]))
+        entries = transcript.load(data["transcript_path"])
     except (KeyError, OSError, TypeError):
         return 0  # no transcript: stay silent
-    if hit:
-        msg = (f"컨텍스트가 약 {hit[1] // 1000}k 토큰이에요. 턴마다 이만큼 다시 읽어서 비용이 커요. "
-               "지금 작업이 끝나면 이 창을 닫고 새로 띄우세요. 진행 상황은 doc/planning/ledger.md와 위키에 남아 있어요.")
+    threshold, size = crossed(entries) or (None, 0)
+    msg = ""
+    if size >= THRESHOLDS[0]:
+        terminal = own_terminal(data)
+        if terminal and reported(entries) and not data.get("background_tasks"):  # a running subagent reports into this context
+            clear_later(terminal, data["transcript_path"], transcript.last_turn_start(entries))
+            msg = (f"컨텍스트가 약 {size // 1000}k 토큰이라, 완료 보고를 보낸 이 창을 /clear 합니다. "
+                   "역할과 이름은 그대로예요. 진행 상황은 doc/planning/ledger.md와 위키에 남아 있어요.")
+        elif threshold and terminal:
+            msg = (f"컨텍스트가 약 {size // 1000}k 토큰이에요. 턴마다 이만큼 다시 읽어서 비용이 커요. "
+                   "완료 보고를 보낸 턴이 끝나면 이 창이 스스로 /clear 합니다.")
+        elif threshold:
+            msg = (f"컨텍스트가 약 {size // 1000}k 토큰이에요. 턴마다 이만큼 다시 읽어서 비용이 커요. "
+                   "지금 작업이 끝나면 이 창을 닫고 새로 띄우세요. 진행 상황은 doc/planning/ledger.md와 위키에 남아 있어요.")
+    if msg:
         print(json.dumps({"systemMessage": msg}, ensure_ascii=False))
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
